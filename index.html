@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Levi's Beach Wind Meter v3.3</title>
+<title>Levi's Beach Wind Meter v3.5</title>
 <style>
 body{font-family:sans-serif;background:#0f172a;color:#f8fafc;margin:0;padding:12px}
 h1{font-size:1.2rem;margin:0 0 6px;color:#38bdf8;display:flex;align-items:center;gap:8px}
@@ -29,8 +29,8 @@ canvas{width:100%;height:225px;display:block}
 </style>
 </head>
 <body>
-<h1>Levi's Beach Wind Meter <span class="ver">v3.3</span></h1>
-<div class="sub" id="statusLine">Loading v3.3...</div>
+<h1>Levi's Beach Wind Meter <span class="ver">v3.5</span></h1>
+<div class="sub" id="statusLine">Loading v3.5...</div>
 <div class="row">
   <button id="btnConnect" class="admin" onclick="toggleBLE()">1. Connect TE-WEM-01</button>
   <button id="btnDownload" onclick="saveCSV()" disabled>2. Save CSV</button>
@@ -57,9 +57,9 @@ canvas{width:100%;height:225px;display:block}
   <canvas id="c"></canvas>
   <div class="leg"><span style="color:#38bdf8">-- 1m Avg</span><span style="color:#4ade80">-- 10m Avg</span><span style="color:#f97316">-- 1m Gust</span><span style="color:#cbd5e1">↓ 1m Dir</span></div>
 </div>
-<div id="log">Waiting for script (v3.3)...</div>
+<div id="log">Waiting for script (v3.5)...</div>
 <script>
-const APP_VER='v3.3';
+const APP_VER='v3.5',MIN_SPD=0.2;
 const DB=['https://','levi-s-beach-wind-meter-default-rtdb','.firebaseio.com'].join('');
 const KTS=1.94384,DEF='0.0442',isAdmin=new URLSearchParams(location.search).get('admin')==='1';
 const DIRS=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
@@ -67,15 +67,15 @@ function dirCard(d){if(d===null||d===undefined||isNaN(d))return'--';const deg=Ma
 function fmtHM(iso){const d=new Date(iso);return isNaN(d)?'':d.toTimeString().slice(0,5);}
 if(!isAdmin)document.querySelectorAll('.admin').forEach(e=>e.classList.add('hide'));
 let rows=JSON.parse(localStorage.getItem('kw_1m')||'[]'),maxG=0,devRef=null,stopped=false,timer=null,lastLive=0,lastDir=null,phoneDir=null,lastPush=0;
-let bSum=0,bCnt=0,bGust=0,bSin=0,bCos=0,bDirCnt=0,bStart=Date.now(),sSin=null,sCos=null,compassOn=false,curMx=0,curMy=0;
-let magCal={cx:0,cy:0,rx:1,ry:1,flip:-1,off:0};
+let bSum=0,bCnt=0,bGust=0,bSin=0,bCos=0,bDirCnt=0,bStart=Date.now(),sSin=null,sCos=null,compassOn=false,curAxes=[0,0,0];
+let magCal={ax1:0,ax2:2,cx:0,cy:0,rx:1,ry:1,flip:-1,off:0};
 try{
   const savedM=JSON.parse(localStorage.getItem('kw_mag'));
   if(savedM&&isFinite(savedM.cx)&&isFinite(savedM.cy)&&savedM.rx>0&&savedM.ry>0&&isFinite(savedM.off)){
-    magCal=savedM;if(!magCal.flip)magCal.flip=-1;
+    magCal=savedM;if(magCal.ax1===undefined){magCal.ax1=0;magCal.ax2=2;}if(!magCal.flip)magCal.flip=-1;
   }
 }catch(e){}
-let calMode=false,slices=new Array(16).fill(null),lastSliceCnt=0;
+let calMode=false,calPts3=[],slices=new Array(16).fill(false),lastSliceCnt=0,bestPair=[0,2];
 const calIn=document.getElementById('calFactor'),sCal=localStorage.getItem('kw_cal');
 calIn.value=(sCal&&sCal!=='0.0625'&&sCal!=='0.0367')?sCal:DEF;localStorage.setItem('kw_cal',calIn.value);
 function saveCal(){localStorage.setItem('kw_cal',calIn.value);msg('Scale: '+calIn.value);}
@@ -90,10 +90,10 @@ function flipAxis(){
   msg('Flipped E/W axis. Tap Align Phone once to set North.');
 }
 function resetMag(){
-  magCal={cx:0,cy:0,rx:1,ry:1,flip:-1,off:0};sSin=null;sCos=null;calMode=false;
+  magCal={ax1:0,ax2:2,cx:0,cy:0,rx:1,ry:1,flip:-1,off:0};sSin=null;sCos=null;calMode=false;calPts3=[];slices.fill(false);
   localStorage.removeItem('kw_mag');
   const b=document.getElementById('btnMag');b.textContent='Cake Cal';b.classList.remove('calibrating');
-  msg('Compass calibration reset!');
+  draw();msg('Compass calibration reset!');
 }
 function onCompass(e){
   let h=e.webkitCompassHeading;
@@ -110,38 +110,58 @@ async function startPhoneRef(){
     window.addEventListener('deviceorientation',onCompass,true);compassOn=true;
   }catch(e){}
 }
+function evalBestPlane(pts){
+  const pairs=[[0,1],[0,2],[1,2]];
+  let topScore=-1,res={pair:[0,2],cx:0,cy:0,rx:1,ry:1,sl:new Array(16).fill(false),cnt:0};
+  for(const [i,j] of pairs){
+    let minA=9999,maxA=-9999,minB=9999,maxB=-9999;
+    for(const p of pts){if(p[i]<minA)minA=p[i];if(p[i]>maxA)maxA=p[i];if(p[j]<minB)minB=p[j];if(p[j]>maxB)maxB=p[j];}
+    const spanA=maxA-minA,spanB=maxB-minB;
+    if(spanA<5||spanB<5)continue;
+    const cx=(minA+maxA)/2,cy=(minB+maxB)/2,sl=new Array(16).fill(false);
+    for(const p of pts){
+      const ang=((Math.atan2(p[j]-cy,p[i]-cx)*180/Math.PI)+360)%360;
+      sl[Math.floor(ang/22.5)%16]=true;
+    }
+    const cnt=sl.filter(Boolean).length;
+    const score=cnt*1000+Math.min(spanA,spanB);
+    if(score>topScore){topScore=score;res={pair:[i,j],cx,cy,rx:Math.max(1,spanA/2),ry:Math.max(1,spanB/2),sl,cnt};}
+  }
+  return res;
+}
 function finishCake(){
   calMode=false;const b=document.getElementById('btnMag');b.textContent='Cake Cal';b.classList.remove('calibrating');
-  const valid=slices.filter(p=>p!==null);
-  if(valid.length>=8){
-    let minX=9999,maxX=-9999,minY=9999,maxY=-9999;
-    for(const [x,y] of valid){if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y;}
-    magCal.cx=(minX+maxX)/2;magCal.cy=(minY+maxY)/2;
-    magCal.rx=Math.max(1,(maxX-minX)/2);magCal.ry=Math.max(1,(maxY-minY)/2);
+  const best=evalBestPlane(calPts3);
+  if(best.cnt>=8&&calPts3.length>=10){
+    magCal.ax1=best.pair[0];magCal.ax2=best.pair[1];
+    magCal.cx=best.cx;magCal.cy=best.cy;magCal.rx=best.rx;magCal.ry=best.ry;
     sSin=null;sCos=null;
     localStorage.setItem('kw_mag',JSON.stringify(magCal));
-    msg('Cake Cal complete ('+valid.length+'/16 slices)! Now tap Align Phone.');
-  }else{msg('Need at least 8 slices while blowing into blades.');}
+    const names=['X','Y','Z'];
+    msg('Cake Cal complete ('+best.cnt+'/16 on '+names[magCal.ax1]+names[magCal.ax2]+' plane)! Now tap Align Phone.');
+  }else{msg('Need at least 8 slices (>0.2 kts) while spinning.');}
+  draw();
 }
 function toggleMagCal(){
   const b=document.getElementById('btnMag');
   if(!calMode){
-    calMode=true;slices=new Array(16).fill(null);lastSliceCnt=0;
+    calMode=true;calPts3=[];slices=new Array(16).fill(false);lastSliceCnt=0;
     b.textContent='0/16 Done';b.classList.add('calibrating');
-    msg('Blow into blades & slowly spin 360° until 16/16 cake slices fill!');
+    draw();msg('Blow lightly (>0.2 kts) & slowly spin 360° in your normal holding position!');
   }else{finishCake();}
 }
-function calcAng(mx,my){
-  const x=(mx-magCal.cx)/(magCal.rx||1),y=((my-magCal.cy)/(magCal.ry||1))*(magCal.flip||-1);
+function calcAng(axes){
+  const m1=axes[magCal.ax1??0],m2=axes[magCal.ax2??2];
+  const x=(m1-magCal.cx)/(magCal.rx||1),y=((m2-magCal.cy)/(magCal.ry||1))*(magCal.flip||-1);
   return (Math.atan2(y,x)*180/Math.PI);
 }
 async function alignToPhone(){
   await startPhoneRef();
-  if(curMx===0&&curMy===0)return alert('Connect meter first.');
+  if(curAxes[0]===0&&curAxes[1]===0&&curAxes[2]===0)return alert('Connect meter first.');
   setTimeout(()=>{
     const ref=phoneDir!==null?phoneDir:parseFloat(prompt('Enter true compass heading (0-359°):'));
     if(ref===null||!isFinite(ref))return;
-    const rawDeg=calcAng(curMx,curMy);
+    const rawDeg=calcAng(curAxes);
     magCal.off=Math.round(((ref-rawDeg)%360+360)%360);
     sSin=null;sCos=null;
     localStorage.setItem('kw_mag',JSON.stringify(magCal));
@@ -152,14 +172,7 @@ function msg(t){const e=document.getElementById('log');e.innerHTML=new Date().to
 function pushCloud(v,d){fetch(DB+'/wind.json',{method:'PUT',body:JSON.stringify({live:+v.toFixed(1),dir:d,updated:new Date().toISOString(),rows:rows})}).catch(()=>{});}
 async function pullCloud(){
   try{
-    const res=await fetch(DB+'/wind.json'),d=await res.json();if(!d)return;
-    rows=d.rows||[];maxG=0;
-    if(d.live!==undefined)document.getElementById('vLive').textContent=Number(d.live).toFixed(1);
-    document.getElementById('vDir').textContent=(d.dir!==undefined&&d.dir!==null)?dirCard(d.dir):'--';
-    if(d.updated)document.getElementById('statusLine').textContent='Live Feed ('+APP_VER+') • Updated '+new Date(d.updated).toLocaleTimeString();
-    refresh();
-  }catch(e){}
-}
+```javascript
 function drawArrow(cx,x,y,deg){
   if(deg===null||deg===undefined||isNaN(deg))return;
   cx.save();
@@ -170,10 +183,24 @@ function drawArrow(cx,x,y,deg){
   cx.beginPath();cx.moveTo(0,-6);cx.lineTo(-3,-1);cx.lineTo(3,-1);cx.closePath();cx.fill();
   cx.restore();
 }
+function drawCake(cx,w,h){
+  const cxX=w/2,cxY=h/2,rad=Math.min(w,h)*0.38;
+  for(let i=0;i<16;i++){
+    const a0=(i*22.5-90)*Math.PI/180,a1=((i+1)*22.5-90)*Math.PI/180;
+    cx.beginPath();cx.moveTo(cxX,cxY);cx.arc(cxX,cxY,rad,a0,a1);cx.closePath();
+    cx.fillStyle=slices[i]?'#22c55e':'#334155';cx.fill();
+    cx.strokeStyle='#0f172a';cx.lineWidth=1.5;cx.stroke();
+  }
+  cx.fillStyle='#f8fafc';cx.font='bold 13px sans-serif';cx.textAlign='center';
+  cx.fillText('Spin 360° (>0.2 kts): '+slices.filter(Boolean).length+'/16',cxX,h-10);
+  cx.textAlign='left';
+}
 function draw(){
   const cv=document.getElementById('c'),cx=cv.getContext('2d'),dpr=window.devicePixelRatio||1,r=cv.getBoundingClientRect();
   cv.width=r.width*dpr;cv.height=r.height*dpr;cx.scale(dpr,dpr);
-  const w=r.width,h=r.height,pL=26,pR=14,pT=28,pB=22,pw=w-pL-pR,ph=h-pT-pB;cx.clearRect(0,0,w,h);let topY=25;
+  const w=r.width,h=r.height;cx.clearRect(0,0,w,h);
+  if(calMode){drawCake(cx,w,h);return;}
+  const pL=26,pR=14,pT=28,pB=22,pw=w-pL-pR,ph=h-pT-pB;let topY=25;
   for(let i=0;i<rows.length;i++)if(rows[i].g>topY)topY=Math.ceil((rows[i].g+5)/5)*5;
   cx.strokeStyle='#475569';cx.fillStyle='#94a3b8';cx.font='10px sans-serif';cx.lineWidth=1;
   for(let i=0;i<=5;i++){const y=pT+ph-(i/5)*ph;cx.beginPath();cx.moveTo(pL,y);cx.lineTo(w-pR,y);cx.stroke();cx.fillText(Math.round((topY/5)*i),3,y+3);}
@@ -226,25 +253,24 @@ function commitMin(){
 }
 function onPkt(e){
   const dv=e.target.value,m=parseFloat(calIn.value)||0.0442;
-  if(dv.byteLength<6)return;
+  if(dv.byteLength<8)return;
   const s=(dv.getUint16(0,true)/100)*KTS*m;
-  const mx=dv.getInt16(2,true),my=dv.getInt16(4,true);
-  curMx=mx;curMy=my;
-  if(calMode&&s>=1.5){
-    const rawA=((Math.atan2(my,mx)*180/Math.PI)+360)%360;
-    const idx=Math.floor(rawA/22.5)%16;
-    if(!slices[idx]){
-      slices[idx]=[mx,my];
-      const cnt=slices.filter(p=>p!==null).length;
-      if(cnt!==lastSliceCnt){
-        lastSliceCnt=cnt;
-        document.getElementById('btnMag').textContent=cnt+'/16 Done';
-        if(cnt===16)finishCake();
-      }
+  const mx=dv.getInt16(2,true),my=dv.getInt16(4,true),mz=dv.getInt16(6,true);
+  curAxes=[mx,my,mz];
+  if(calMode&&s>=MIN_SPD){
+    calPts3.push([mx,my,mz]);
+    const best=evalBestPlane(calPts3);
+    slices=best.sl;
+    if(best.cnt!==lastSliceCnt){
+      lastSliceCnt=best.cnt;
+      document.getElementById('btnMag').textContent=best.cnt+'/16 Done';
+      draw();
+      if(best.cnt===16)finishCake();
     }
   }
-  const x=(mx-magCal.cx)/(magCal.rx||1),y=((my-magCal.cy)/(magCal.ry||1))*(magCal.flip||-1);
-  if(s>=1.5&&(x!==0||y!==0)){
+  const m1=curAxes[magCal.ax1??0],m2=curAxes[magCal.ax2??2];
+  const x=(m1-magCal.cx)/(magCal.rx||1),y=((m2-magCal.cy)/(magCal.ry||1))*(magCal.flip||-1);
+  if(s>=MIN_SPD&&(x!==0||y!==0)){
     const rawRad=((Math.atan2(y,x)*180/Math.PI)+(magCal.off||0))*Math.PI/180;
     sSin=sSin===null?Math.sin(rawRad):(0.65*sSin+0.35*Math.sin(rawRad));
     sCos=sCos===null?Math.cos(rawRad):(0.65*sCos+0.35*Math.cos(rawRad));
@@ -298,3 +324,4 @@ if(isAdmin){document.getElementById('statusLine').textContent='Broadcaster Mode 
 </script>
 </body>
 </html>
+
