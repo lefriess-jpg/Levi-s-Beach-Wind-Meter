@@ -3,11 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Levi's Beach Wind Meter v4.3</title>
+<title>Levi's Beach Wind Meter v4.4</title>
 <style>
 body{font-family:sans-serif;background:#0f172a;color:#f8fafc;margin:0;padding:12px}
-h1{font-size:1.2rem;margin:0 0 6px;color:#38bdf8;display:flex;align-items:center;gap:8px}
+h1{font-size:1.15rem;margin:0 0 6px;color:#38bdf8;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .ver{background:#334155;color:#e2e8f0;font-size:.7rem;padding:2px 6px;border-radius:4px}
+.bat{background:#1e293b;border:1px solid #334155;color:#4ade80;font-size:.72rem;padding:2px 7px;border-radius:4px;margin-left:auto}
+.bat.low{color:#fb923c;border-color:#ea580c}
 .sub{font-size:.8rem;color:#94a3b8;margin-bottom:10px}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 button{padding:10px 12px;border:0;border-radius:8px;font-weight:700;font-size:.9rem;color:#fff}
@@ -30,8 +32,8 @@ canvas{width:100%;height:225px;display:block;touch-action:none;cursor:grab}
 </style>
 </head>
 <body>
-<h1>Levi's Beach Wind Meter <span class="ver">v4.3</span></h1>
-<div class="sub" id="statusLine">Loading v4.3...</div>
+<h1>Levi's Beach Wind Meter <span class="ver">v4.4</span><span class="bat" id="vBat">🔋 --</span></h1>
+<div class="sub" id="statusLine">Loading v4.4...</div>
 <div class="row">
   <button id="btnConnect" class="admin" onclick="toggleBLE()">1. Connect TE-WEM-01</button>
   <button id="btnDownload" onclick="saveCSV()" disabled>2. Save CSV</button>
@@ -61,9 +63,9 @@ canvas{width:100%;height:225px;display:block;touch-action:none;cursor:grab}
     <button id="btnSpan" onclick="toggleSpan()">View: 30M</button>
   </div>
 </div>
-<div id="log">Waiting for script (v4.3)...</div>
+<div id="log">Waiting for script (v4.4)...</div>
 <script>
-const APP_VER='v4.3',MIN_SPD=0.2,MAX_MINS=240;
+const APP_VER='v4.4',MIN_SPD=0.2,MAX_MINS=240;
 let winMins=30;
 const DB=['https://','levi-s-beach-wind-meter-default-rtdb','.firebaseio.com'].join('');
 const KTS=1.94384,DEF='0.0442',isAdmin=new URLSearchParams(location.search).get('admin')==='1';
@@ -71,7 +73,7 @@ const DIRS=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','
 function dirCard(d){if(d===null||d===undefined||isNaN(d))return'--';const deg=Math.round(((d%360)+360)%360);return DIRS[Math.round(deg/22.5)%16];}
 function fmtHM(iso){const d=new Date(iso);return isNaN(d)?'':d.toTimeString().slice(0,5);}
 if(!isAdmin)document.querySelectorAll('.admin').forEach(e=>e.classList.add('hide'));
-let rows=JSON.parse(localStorage.getItem('kw_1m')||'[]'),maxG=0,devRef=null,stopped=false,timer=null,lastLive=0,lastDir=null,lastPush=0;
+let rows=JSON.parse(localStorage.getItem('kw_1m')||'[]'),maxG=0,devRef=null,stopped=false,timer=null,lastLive=0,lastDir=null,lastBat=null,lastPush=0;
 let bSum=0,bCnt=0,bGust=0,bSin=0,bCos=0,bDirCnt=0,sSin=null,sCos=null,lastPkt=null;
 let panOff=0,dragX=null,dragStartOff=0;
 let magCal={idxA:8,idxB:10,cx:0,cy:0,m00:1,m01:0,m10:0,m11:1};
@@ -82,6 +84,12 @@ try{
 let calStep=0,calSamples=[];
 const calIn=document.getElementById('calFactor'),sCal=localStorage.getItem('kw_cal');
 calIn.value=(sCal&&sCal!=='0.0625'&&sCal!=='0.0367')?sCal:DEF;localStorage.setItem('kw_cal',calIn.value);
+function setBat(pct){
+  lastBat=(pct!==null&&pct!==undefined&&isFinite(pct))?Math.round(pct):null;
+  const el=document.getElementById('vBat');
+  el.textContent=lastBat!==null?('🔋 '+lastBat+'%'):'🔋 --';
+  if(lastBat!==null&&lastBat<=25)el.classList.add('low');else el.classList.remove('low');
+}
 function saveCal(){localStorage.setItem('kw_cal',calIn.value);msg('Scale: '+calIn.value);}
 function toggleSpan(){
   winMins=winMins===30?60:(winMins===60?240:30);panOff=0;
@@ -145,13 +153,14 @@ function step4Pt(){
   }
 }
 function msg(t){const e=document.getElementById('log');e.innerHTML=new Date().toLocaleTimeString()+': '+t+'<br>'+e.innerHTML;}
-function pushCloud(v,d){fetch(DB+'/wind.json',{method:'PUT',body:JSON.stringify({live:v===null?null:+v.toFixed(1),dir:d,updated:new Date().toISOString(),rows:rows})}).catch(()=>{});}
+function pushCloud(v,d){fetch(DB+'/wind.json',{method:'PUT',body:JSON.stringify({live:v===null?null:+v.toFixed(1),dir:d,bat:lastBat,updated:new Date().toISOString(),rows:rows})}).catch(()=>{});}
 async function pullCloud(){
   try{
     const res=await fetch(DB+'/wind.json'),d=await res.json();if(!d)return;
     rows=d.rows||[];maxG=0;
     document.getElementById('vLive').textContent=(d.live!==undefined&&d.live!==null)?Number(d.live).toFixed(1):'--';
     document.getElementById('vDir').textContent=(d.dir!==undefined&&d.dir!==null)?dirCard(d.dir):'--';
+    if(d.bat!==undefined)setBat(d.bat);
     if(d.updated)document.getElementById('statusLine').textContent='Live Feed ('+APP_VER+') • Updated '+new Date(d.updated).toLocaleTimeString();
     refresh();
   }catch(e){}
@@ -258,6 +267,7 @@ function commitMin(){
 }
 function onPkt(e){
   const dv=e.target.value,m=parseFloat(calIn.value)||0.0442;
+  if(dv.byteLength===1){setBat(dv.getUint8(0));return;}
   if(dv.byteLength<6)return;
   lastPkt=dv;
   const s=(dv.getUint16(0,true)/100)*KTS*m;
@@ -286,12 +296,17 @@ async function subDev(dev){
   msg('Connecting...');const srv=await dev.gatt.connect();
   if('wakeLock' in navigator)navigator.wakeLock.request('screen').catch(()=>{});
   let n=0;
-  for(const sv of await srv.getPrimaryServices())for(const ch of await sv.getCharacteristics())if(ch.properties.notify||ch.properties.indicate){ch.removeEventListener('characteristicvaluechanged',onPkt);await ch.startNotifications();ch.addEventListener('characteristicvaluechanged',onPkt);n++;}
+  for(const sv of await srv.getPrimaryServices()){
+    for(const ch of await sv.getCharacteristics()){
+      if(ch.uuid.includes('2a19')&&ch.properties.read){try{const bv=await ch.readValue();setBat(bv.getUint8(0));}catch(e){}}
+      if(ch.properties.notify||ch.properties.indicate){ch.removeEventListener('characteristicvaluechanged',onPkt);await ch.startNotifications();ch.addEventListener('characteristicvaluechanged',onPkt);n++;}
+    }
+  }
   setBtn(true);msg(n?'Recording '+APP_VER+'!':'No stream.');
 }
 function onDisc(){setBtn(false);lastDir=null;document.getElementById('vDir').textContent='--';document.getElementById('vLive').textContent='--';if(stopped)return;msg('Reconnecting in 3s...');clearTimeout(timer);timer=setTimeout(async()=>{if(!stopped&&devRef){try{await subDev(devRef);}catch(e){onDisc();}}},3000);}
 async function toggleBLE(){
-  if(devRef&&(devRef.gatt.connected||timer)){stopped=true;clearTimeout(timer);timer=null;if(devRef.gatt.connected)devRef.gatt.disconnect();devRef=null;lastDir=null;document.getElementById('vDir').textContent='--';document.getElementById('vLive').textContent='--';setBtn(false);msg('Stopped.');return;}
+  if(devRef&&(devRef.gatt.connected||timer)){stopped=true;clearTimeout(timer);timer=null;if(devRef.gatt.connected)devRef.gatt.disconnect();devRef=null;lastDir=null;setBat(null);document.getElementById('vDir').textContent='--';document.getElementById('vLive').textContent='--';setBtn(false);msg('Stopped.');return;}
   stopped=false;msg('Searching TE-WEM-01...');
   try{
     if(!navigator.bluetooth)throw new Error('Open in Bluefy on iOS');
