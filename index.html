@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Levi's Beach Wind Meter v2.4</title>
+<title>Levi's Beach Wind Meter v2.5</title>
 <style>
 body{font-family:sans-serif;background:#0f172a;color:#f8fafc;margin:0;padding:12px}
 h1{font-size:1.2rem;margin:0 0 6px;color:#38bdf8;display:flex;align-items:center;gap:8px}
@@ -13,11 +13,10 @@ h1{font-size:1.2rem;margin:0 0 6px;color:#38bdf8;display:flex;align-items:center
 button{padding:10px 12px;border:0;border-radius:8px;font-weight:700;font-size:.9rem;color:#fff}
 #btnConnect{background:#0284c7}#btnConnect.active{background:#ea580c}
 #btnDownload{background:#16a34a}#btnClear{background:#dc2626}
-.sm{padding:6px 8px;font-size:.75rem;background:#7c3aed}
-#btnMag.calibrating{background:#ea580c}
+.sm{padding:6px 10px;font-size:.78rem;background:#7c3aed}
 button:disabled{opacity:.4}
-.cal{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:10px;font-size:.8rem;background:#1e293b;padding:8px;border-radius:8px}
-.cal input{width:60px;padding:4px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#fff;font-weight:700}
+.cal{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;font-size:.85rem;background:#1e293b;padding:8px;border-radius:8px}
+.cal input{width:70px;padding:4px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#fff;font-weight:700}
 .grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin-bottom:10px}
 .card{background:#1e293b;padding:8px 2px;border-radius:8px;text-align:center;overflow:hidden}
 .lbl{font-size:.6rem;color:#94a3b8}.val{font-size:1.1rem;font-weight:700;margin-top:3px;line-height:1.15;font-variant-numeric:tabular-nums}
@@ -29,20 +28,16 @@ canvas{width:100%;height:205px;display:block}
 </style>
 </head>
 <body>
-<h1>Levi's Beach Wind Meter <span class="ver">v2.4</span></h1>
-<div class="sub" id="statusLine">Loading v2.4...</div>
+<h1>Levi's Beach Wind Meter <span class="ver">v2.5</span></h1>
+<div class="sub" id="statusLine">Loading v2.5...</div>
 <div class="row">
   <button id="btnConnect" class="admin" onclick="toggleBLE()">1. Connect TE-WEM-01</button>
   <button id="btnDownload" onclick="saveCSV()" disabled>2. Save CSV</button>
   <button id="btnClear" class="admin" onclick="resetLog()">Clear</button>
 </div>
 <div class="cal admin">
-  <div><label>Scale:</label><input type="number" id="calFactor" value="0.0442" step="0.0005" onchange="saveCal()"></div>
-  <div style="display:flex;gap:5px">
-    <button class="sm" onclick="autoCal()">Speed</button>
-    <button id="btnMag" class="sm" onclick="toggleMagCal()">Spin Cal</button>
-    <button class="sm" onclick="setNorth()">Set North</button>
-  </div>
+  <div><label>Scale: </label><input type="number" id="calFactor" value="0.0442" step="0.0005" onchange="saveCal()"></div>
+  <button class="sm" onclick="autoCal()">Calibrate Speed</button>
 </div>
 <div class="grid">
   <div class="card"><div class="lbl">LIVE</div><div class="val" id="vLive">--</div></div>
@@ -55,9 +50,9 @@ canvas{width:100%;height:205px;display:block}
   <canvas id="c"></canvas>
   <div class="leg"><span style="color:#38bdf8">-- 1m Avg</span><span style="color:#4ade80">-- 10m Avg</span><span style="color:#f97316">-- 1m Gust</span></div>
 </div>
-<div id="log">Waiting for script (v2.4)...</div>
+<div id="log">Waiting for script (v2.5)...</div>
 <script>
-const APP_VER='v2.4';
+const APP_VER='v2.5';
 const DB=['https://','levi-s-beach-wind-meter-default-rtdb','.firebaseio.com'].join('');
 const KTS=1.94384,DEF='0.0442',isAdmin=new URLSearchParams(location.search).get('admin')==='1';
 const DIRS=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
@@ -66,10 +61,7 @@ function degTxt(d){if(d===null||d===undefined||isNaN(d))return'--';const deg=Mat
 function fmtHM(iso){const d=new Date(iso);return isNaN(d)?'':d.toTimeString().slice(0,5);}
 if(!isAdmin)document.querySelectorAll('.admin').forEach(e=>e.classList.add('hide'));
 let rows=JSON.parse(localStorage.getItem('kw_1m')||'[]'),maxG=0,devRef=null,stopped=false,timer=null,lastLive=0,lastDir=null,lastPush=0;
-let bSum=0,bCnt=0,bGust=0,bSin=0,bCos=0,bStart=Date.now(),sSin=null,sCos=null;
-let magCal=JSON.parse(localStorage.getItem('kw_mag')||'{"cx":0,"cy":0,"rx":1,"ry":1,"off":0}');
-if(!magCal.rx)magCal.rx=1;if(!magCal.ry)magCal.ry=1;
-let calMode=false,minX=9999,maxX=-9999,minY=9999,maxY=-9999;
+let bSum=0,bCnt=0,bGust=0,bSin=0,bCos=0,bStart=Date.now(),compassOn=false;
 const calIn=document.getElementById('calFactor'),sCal=localStorage.getItem('kw_cal');
 calIn.value=(sCal&&sCal!=='0.0625'&&sCal!=='0.0367')?sCal:DEF;localStorage.setItem('kw_cal',calIn.value);
 function saveCal(){localStorage.setItem('kw_cal',calIn.value);msg('Scale: '+calIn.value);}
@@ -78,29 +70,24 @@ function autoCal(){
   const real=parseFloat(prompt('Our app: '+cur.toFixed(1)+' kts.\nEnter WindMeter app reading (kts):'));if(!real||real<=0)return;
   calIn.value=+((parseFloat(calIn.value)||0.0442)*(real/cur)).toFixed(4);saveCal();
 }
-function toggleMagCal(){
-  const b=document.getElementById('btnMag');
-  if(!calMode){
-    calMode=true;minX=9999;maxX=-9999;minY=9999;maxY=-9999;
-    b.textContent='Finish';b.classList.add('calibrating');
-    msg('Spin meter 360° flat while blowing gently, then tap Finish!');
-  }else{
-    calMode=false;b.textContent='Spin Cal';b.classList.remove('calibrating');
-    if(maxX-minX>20&&maxY-minY>20){
-      magCal.cx=Math.round((minX+maxX)/2);magCal.cy=Math.round((minY+maxY)/2);
-      magCal.rx=Math.max(1,Math.round((maxX-minX)/2));magCal.ry=Math.max(1,Math.round((maxY-minY)/2));
-      sSin=null;sCos=null;
-      localStorage.setItem('kw_mag',JSON.stringify(magCal));
-      msg('Calibrated! rx:'+magCal.rx+' ry:'+magCal.ry+' — Now point North & tap Set North.');
-    }else{msg('Spin wider/slower and try again.');}
+function onCompass(e){
+  let h=e.webkitCompassHeading;
+  if((h===undefined||h===null)&&e.alpha!==null)h=(360-e.alpha)%360;
+  if(h!==undefined&&h!==null&&!isNaN(h)){
+    lastDir=Math.round(((h%360)+360)%360);
+    document.getElementById('vDir').innerHTML=degHtml(lastDir);
   }
 }
-function setNorth(){
-  if(lastDir===null)return alert('Connect meter first.');
-  magCal.off=Math.round(((magCal.off-lastDir)%360+360)%360);
-  sSin=null;sCos=null;
-  localStorage.setItem('kw_mag',JSON.stringify(magCal));
-  msg('North set! Offset: '+magCal.off+'°');
+async function startPhoneCompass(){
+  if(compassOn)return;
+  try{
+    if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+      const res=await DeviceOrientationEvent.requestPermission();
+      if(res!=='granted'){msg('Compass permission denied.');return;}
+    }
+    window.addEventListener('deviceorientation',onCompass,true);
+    compassOn=true;msg('iPhone compass active!');
+  }catch(e){msg('Compass note: '+e.message);}
 }
 function msg(t){const e=document.getElementById('log');e.innerHTML=new Date().toLocaleTimeString()+': '+t+'<br>'+e.innerHTML;}
 function pushCloud(v,d){fetch(DB+'/wind.json',{method:'PUT',body:JSON.stringify({live:+v.toFixed(1),dir:d,updated:new Date().toISOString(),rows:rows})}).catch(()=>{});}
@@ -158,21 +145,9 @@ function commitMin(){
 }
 function onPkt(e){
   const dv=e.target.value,m=parseFloat(calIn.value)||0.0442;
-  if(dv.byteLength<6)return;
+  if(dv.byteLength<2)return;
   const s=(dv.getUint16(0,true)/100)*KTS*m;
-  const mx=dv.getInt16(2,true),my=dv.getInt16(4,true);
-  if(calMode){
-    if(mx<minX)minX=mx;if(mx>maxX)maxX=mx;if(my<minY)minY=my;if(my>maxY)maxY=my;
-  }
-  const x=(mx-magCal.cx)/(magCal.rx||1),y=(my-magCal.cy)/(magCal.ry||1);
-  if(x!==0||y!==0){
-    const rawRad=((Math.atan2(y,x)*180/Math.PI)+(magCal.off||0))*Math.PI/180;
-    sSin=sSin===null?Math.sin(rawRad):(0.8*sSin+0.2*Math.sin(rawRad));
-    sCos=sCos===null?Math.cos(rawRad):(0.8*sCos+0.2*Math.cos(rawRad));
-    lastDir=Math.round(((Math.atan2(sSin,sCos)*180/Math.PI)+360)%360);
-    document.getElementById('vDir').innerHTML=degHtml(lastDir);
-    bSin+=sSin;bCos+=sCos;
-  }
+  if(lastDir!==null){const rad=lastDir*Math.PI/180;bSin+=Math.sin(rad);bCos+=Math.cos(rad);}
   if(s>=0&&s<120){
     lastLive=s;document.getElementById('vLive').textContent=s.toFixed(1);bSum+=s;bCnt++;if(s>bGust)bGust=s;
     if(isAdmin&&Date.now()-lastPush>=5000){lastPush=Date.now();pushCloud(s,lastDir);}
@@ -185,12 +160,14 @@ async function subDev(dev){
   if('wakeLock' in navigator)navigator.wakeLock.request('screen').catch(()=>{});
   let n=0;
   for(const sv of await srv.getPrimaryServices())for(const ch of await sv.getCharacteristics())if(ch.properties.notify||ch.properties.indicate){ch.removeEventListener('characteristicvaluechanged',onPkt);await ch.startNotifications();ch.addEventListener('characteristicvaluechanged',onPkt);n++;}
-  bStart=Date.now();setBtn(true);msg(n?'Recording '+APP_VER+'!':'No stream.');
+  bStart=Date.now();setBtn(true);msg(n?'Recording '+APP_VER+' (Phone Compass)!':'No stream.');
 }
 function onDisc(){setBtn(false);if(stopped)return;msg('Reconnecting in 3s...');clearTimeout(timer);timer=setTimeout(async()=>{if(!stopped&&devRef){try{await subDev(devRef);}catch(e){onDisc();}}},3000);}
 async function toggleBLE(){
   if(devRef&&(devRef.gatt.connected||timer)){stopped=true;clearTimeout(timer);timer=null;commitMin();if(devRef.gatt.connected)devRef.gatt.disconnect();devRef=null;setBtn(false);msg('Stopped.');return;}
-  stopped=false;msg('Searching TE-WEM-01...');
+  stopped=false;
+  await startPhoneCompass();
+  msg('Searching TE-WEM-01...');
   try{
     if(!navigator.bluetooth)throw new Error('Open in Bluefy on iOS');
     const dev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'TE-WEM-01'}],optionalServices:['0000181a-0000-1000-8000-00805f9b34fb','6a220001-4f03-41b0-ce48-7b3880d357d6','0000fff0-0000-1000-8000-00805f9b34fb','0000180a-0000-1000-8000-00805f9b34fb','0000180f-0000-1000-8000-00805f9b34fb']});
@@ -205,7 +182,7 @@ async function saveCSV(){
   const a=document.createElement('a');a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(csv);a.download=fn;document.body.appendChild(a);a.click();document.body.removeChild(a);msg('Downloaded!');
 }
 function resetLog(){
-  if(!confirm('Clear data?'))return;rows.length=0;maxG=0;bSum=0;bCnt=0;bGust=0;bSin=0;bCos=0;sSin=null;sCos=null;localStorage.removeItem('kw_1m');
+  if(!confirm('Clear data?'))return;rows.length=0;maxG=0;bSum=0;bCnt=0;bGust=0;bSin=0;bCos=0;localStorage.removeItem('kw_1m');
   document.getElementById('vLive').textContent='--';document.getElementById('vDir').textContent='--';document.getElementById('vAvg10').textContent='--';document.getElementById('vGust').textContent='--';
   if(isAdmin)pushCloud(0,null);refresh();msg('Cleared');
 }
