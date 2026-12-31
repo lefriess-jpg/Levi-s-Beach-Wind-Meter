@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Levi's Beach Wind Meter v3.7</title>
+<title>Levi's Beach Wind Meter v3.8</title>
 <style>
 body{font-family:sans-serif;background:#0f172a;color:#f8fafc;margin:0;padding:12px}
 h1{font-size:1.2rem;margin:0 0 6px;color:#38bdf8;display:flex;align-items:center;gap:8px}
@@ -13,8 +13,8 @@ h1{font-size:1.2rem;margin:0 0 6px;color:#38bdf8;display:flex;align-items:center
 button{padding:10px 12px;border:0;border-radius:8px;font-weight:700;font-size:.9rem;color:#fff}
 #btnConnect{background:#0284c7}#btnConnect.active{background:#ea580c}
 #btnDownload{background:#16a34a}#btnClear{background:#dc2626}
-.sm{padding:6px 7px;font-size:.72rem;background:#7c3aed}
-#btnMag.calibrating{background:#ea580c}
+.sm{padding:6px 8px;font-size:.73rem;background:#7c3aed}
+#btn4Pt.calibrating{background:#ea580c}
 button:disabled{opacity:.4}
 .cal{display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap;margin-bottom:10px;font-size:.8rem;background:#1e293b;padding:8px;border-radius:8px}
 .cal input{width:56px;padding:4px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#fff;font-weight:700}
@@ -24,13 +24,13 @@ button:disabled{opacity:.4}
 .box{background:#1e293b;padding:8px;border-radius:8px;margin-bottom:10px}
 canvas{width:100%;height:225px;display:block}
 .leg{display:flex;gap:12px;justify-content:center;font-size:.75rem;margin-top:6px}
-#log{background:#020617;border:1px solid #334155;padding:8px;border-radius:8px;font:12px monospace;color:#94a3b8;height:85px;overflow-y:auto}
+#log{background:#020617;border:1px solid #334155;padding:8px;border-radius:8px;font:12px monospace;color:#94a3b8;height:95px;overflow-y:auto}
 .hide{display:none!important}
 </style>
 </head>
 <body>
-<h1>Levi's Beach Wind Meter <span class="ver">v3.7</span></h1>
-<div class="sub" id="statusLine">Loading v3.7...</div>
+<h1>Levi's Beach Wind Meter <span class="ver">v3.8</span></h1>
+<div class="sub" id="statusLine">Loading v3.8...</div>
 <div class="row">
   <button id="btnConnect" class="admin" onclick="toggleBLE()">1. Connect TE-WEM-01</button>
   <button id="btnDownload" onclick="saveCSV()" disabled>2. Save CSV</button>
@@ -40,9 +40,8 @@ canvas{width:100%;height:225px;display:block}
   <div><label>Scale:</label><input type="number" id="calFactor" value="0.0442" step="0.0005" onchange="saveCal()"></div>
   <div style="display:flex;gap:4px;flex-wrap:wrap">
     <button class="sm" onclick="autoCal()">Speed</button>
-    <button id="btnMag" class="sm" onclick="toggleMagCal()">Cake Cal</button>
-    <button class="sm" onclick="alignToPhone()">Align Phone</button>
-    <button class="sm" style="background:#0d9488" onclick="flipAxis()">Flip E/W</button>
+    <button id="btn4Pt" class="sm" onclick="step4Pt()">4-Pt Cal</button>
+    <button class="sm" style="background:#0d9488" onclick="logBytes()">Peek Bytes</button>
     <button class="sm" style="background:#475569" onclick="resetMag()">Reset</button>
   </div>
 </div>
@@ -57,25 +56,23 @@ canvas{width:100%;height:225px;display:block}
   <canvas id="c"></canvas>
   <div class="leg"><span style="color:#38bdf8">-- 1m Avg</span><span style="color:#4ade80">-- 10m Avg</span><span style="color:#f97316">-- 1m Gust</span><span style="color:#cbd5e1">↓ 1m Dir</span></div>
 </div>
-<div id="log">Waiting for script (v3.7)...</div>
+<div id="log">Waiting for script (v3.8)...</div>
 <script>
-const APP_VER='v3.7',MIN_SPD=0.2;
+const APP_VER='v3.8',MIN_SPD=0.2;
 const DB=['https://','levi-s-beach-wind-meter-default-rtdb','.firebaseio.com'].join('');
 const KTS=1.94384,DEF='0.0442',isAdmin=new URLSearchParams(location.search).get('admin')==='1';
 const DIRS=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
 function dirCard(d){if(d===null||d===undefined||isNaN(d))return'--';const deg=Math.round(((d%360)+360)%360);return DIRS[Math.round(deg/22.5)%16];}
 function fmtHM(iso){const d=new Date(iso);return isNaN(d)?'':d.toTimeString().slice(0,5);}
 if(!isAdmin)document.querySelectorAll('.admin').forEach(e=>e.classList.add('hide'));
-let rows=JSON.parse(localStorage.getItem('kw_1m')||'[]'),maxG=0,devRef=null,stopped=false,timer=null,lastLive=0,lastDir=null,phoneDir=null,lastPush=0;
-let bSum=0,bCnt=0,bGust=0,bSin=0,bCos=0,bDirCnt=0,bStart=Date.now(),sSin=null,sCos=null,compassOn=false,curMx=0,curMy=0;
-let magCal={cx:0,cy:0,rx:1,ry:1,flip:-1,off:0};
+let rows=JSON.parse(localStorage.getItem('kw_1m')||'[]'),maxG=0,devRef=null,stopped=false,timer=null,lastLive=0,lastDir=null,lastPush=0;
+let bSum=0,bCnt=0,bGust=0,bSin=0,bCos=0,bDirCnt=0,bStart=Date.now(),sSin=null,sCos=null,lastPkt=null,peekNext=false;
+let magCal={idxA:8,idxB:10,cx:0,cy:0,rx:1,ry:1,flip:1,off:0};
 try{
   const savedM=JSON.parse(localStorage.getItem('kw_mag'));
-  if(savedM&&isFinite(savedM.cx)&&isFinite(savedM.cy)&&savedM.rx>0&&savedM.ry>0&&isFinite(savedM.off)){
-    magCal=savedM;if(!magCal.flip)magCal.flip=-1;
-  }
+  if(savedM&&isFinite(savedM.cx)&&isFinite(savedM.cy)&&savedM.rx>0&&savedM.ry>0&&isFinite(savedM.off))magCal=savedM;
 }catch(e){}
-let calMode=false,calPts=[],slices=new Array(16).fill(false),lastSliceCnt=0;
+let calStep=0,calSamples=[];
 const calIn=document.getElementById('calFactor'),sCal=localStorage.getItem('kw_cal');
 calIn.value=(sCal&&sCal!=='0.0625'&&sCal!=='0.0367')?sCal:DEF;localStorage.setItem('kw_cal',calIn.value);
 function saveCal(){localStorage.setItem('kw_cal',calIn.value);msg('Scale: '+calIn.value);}
@@ -84,70 +81,57 @@ function autoCal(){
   const real=parseFloat(prompt('Our app: '+cur.toFixed(1)+' kts.\nEnter WindMeter app reading (kts):'));if(!real||real<=0)return;
   calIn.value=+((parseFloat(calIn.value)||0.0442)*(real/cur)).toFixed(4);saveCal();
 }
-function flipAxis(){
-  magCal.flip=(magCal.flip||1)*-1;sSin=null;sCos=null;
-  localStorage.setItem('kw_mag',JSON.stringify(magCal));
-  msg('Flipped E/W axis. Tap Align Phone once to set North.');
-}
 function resetMag(){
-  magCal={cx:0,cy:0,rx:1,ry:1,flip:-1,off:0};sSin=null;sCos=null;calMode=false;calPts=[];slices.fill(false);
+  magCal={idxA:8,idxB:10,cx:0,cy:0,rx:1,ry:1,flip:1,off:0};sSin=null;sCos=null;calStep=0;calSamples=[];
   localStorage.removeItem('kw_mag');
-  const b=document.getElementById('btnMag');b.textContent='Cake Cal';b.classList.remove('calibrating');
-  draw();msg('Compass calibration reset!');
+  const b=document.getElementById('btn4Pt');b.textContent='4-Pt Cal';b.classList.remove('calibrating');
+  msg('Compass reset!');
 }
-function onCompass(e){
-  let h=e.webkitCompassHeading;
-  if((h===undefined||h===null)&&e.alpha!==null)h=(360-e.alpha)%360;
-  if(h!==undefined&&h!==null&&isFinite(h))phoneDir=Math.round(((h%360)+360)%360);
+function logBytes(){peekNext=true;msg('Reading next packet bytes...');}
+function readWords(dv){
+  let w=[];for(let i=0;i+1<dv.byteLength;i+=2)w.push(dv.getInt16(i,true));
+  return w;
 }
-async function startPhoneRef(){
-  if(compassOn)return;
-  try{
-    if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
-      const res=await DeviceOrientationEvent.requestPermission();
-      if(res!=='granted')return;
+function step4Pt(){
+  if(!lastPkt)return alert('Connect meter first.');
+  const b=document.getElementById('btn4Pt');
+  if(calStep===0){
+    calSamples=[];calStep=1;b.textContent='Tap at N';b.classList.add('calibrating');
+    msg('1/4: Point block NORTH (no blowing needed), then tap "Tap at N".');
+    return;
+  }
+  calSamples.push(readWords(lastPkt));
+  if(calStep===1){calStep=2;b.textContent='Tap at E';msg('2/4: Turn 90° clockwise to EAST, then tap "Tap at E".');}
+  else if(calStep===2){calStep=3;b.textContent='Tap at S';msg('3/4: Turn 90° clockwise to SOUTH, then tap "Tap at S".');}
+  else if(calStep===3){calStep=4;b.textContent='Tap at W';msg('4/4: Turn 90° clockwise to WEST, then tap "Tap at W".');}
+  else{
+    calStep=0;b.textContent='4-Pt Cal';b.classList.remove('calibrating');
+    const cands=[1,2,3,4,5,6];
+    let best={i:4,j:5,score:-1};
+    for(let a=0;a<cands.length;a++){
+      for(let c=a+1;c<cands.length;c++){
+        const i=cands[a],j=cands[c];
+        if(i>=calSamples[0].length||j>=calSamples[0].length)continue;
+        const dNS=Math.hypot(calSamples[0][i]-calSamples[2][i],calSamples[0][j]-calSamples[2][j]);
+        const dEW=Math.hypot(calSamples[1][i]-calSamples[3][i],calSamples[1][j]-calSamples[3][j]);
+        const sc=Math.min(dNS,dEW);
+        if(sc>best.score)best={i,j,score:sc};
+      }
     }
-    window.addEventListener('deviceorientation',onCompass,true);compassOn=true;
-  }catch(e){}
-}
-function finishCake(){
-  calMode=false;const b=document.getElementById('btnMag');b.textContent='Cake Cal';b.classList.remove('calibrating');
-  const cnt=slices.filter(Boolean).length;
-  if(cnt>=10&&calPts.length>=12){
-    let minX=9999,maxX=-9999,minY=9999,maxY=-9999;
-    for(const [x,y] of calPts){if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y;}
-    magCal.cx=(minX+maxX)/2;magCal.cy=(minY+maxY)/2;
-    magCal.rx=Math.max(1,(maxX-minX)/2);magCal.ry=Math.max(1,(maxY-minY)/2);
-    sSin=null;sCos=null;
+    const i=best.i,j=best.j;
+    const xs=calSamples.map(s=>s[i]),ys=calSamples.map(s=>s[j]);
+    const cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2;
+    const rx=Math.max(1,(Math.max(...xs)-Math.min(...xs))/2),ry=Math.max(1,(Math.max(...ys)-Math.min(...ys))/2);
+    const nAng=Math.atan2((calSamples[0][j]-cy)/ry,(calSamples[0][i]-cx)/rx)*180/Math.PI;
+    const eAng=Math.atan2((calSamples[1][j]-cy)/ry,(calSamples[1][i]-cx)/rx)*180/Math.PI;
+    const diff=((eAng-nAng)%360+360)%360;
+    const flip=diff>180?-1:1;
+    const nAngF=Math.atan2(flip*(calSamples[0][j]-cy)/ry,(calSamples[0][i]-cx)/rx)*180/Math.PI;
+    const off=Math.round(((-nAngF)%360+360)%360);
+    magCal={idxA:i*2,idxB:j*2,cx,cy,rx,ry,flip,off};sSin=null;sCos=null;
     localStorage.setItem('kw_mag',JSON.stringify(magCal));
-    msg('Cake Cal locked ('+cnt+'/16 on XY)! Now tap Align Phone.');
-  }else{msg('Spin full 360° on block (>0.2 kts) until 16/16 fills.');}
-  draw();
-}
-function toggleMagCal(){
-  const b=document.getElementById('btnMag');
-  if(!calMode){
-    calMode=true;calPts=[];slices=new Array(16).fill(false);lastSliceCnt=0;
-    b.textContent='0/16 Done';b.classList.add('calibrating');
-    draw();msg('Spin block 360° flat (>0.2 kts) until 16/16 fills!');
-  }else{finishCake();}
-}
-function calcAng(mx,my){
-  const x=(mx-magCal.cx)/(magCal.rx||1),y=((my-magCal.cy)/(magCal.ry||1))*(magCal.flip||-1);
-  return (Math.atan2(y,x)*180/Math.PI);
-}
-async function alignToPhone(){
-  await startPhoneRef();
-  if(curMx===0&&curMy===0)return alert('Connect meter first.');
-  setTimeout(()=>{
-    const ref=phoneDir!==null?phoneDir:parseFloat(prompt('Enter true compass heading (0-359°):'));
-    if(ref===null||!isFinite(ref))return;
-    const rawDeg=calcAng(curMx,curMy);
-    magCal.off=Math.round(((ref-rawDeg)%360+360)%360);
-    sSin=null;sCos=null;
-    localStorage.setItem('kw_mag',JSON.stringify(magCal));
-    msg('Aligned to '+dirCard(ref)+' ('+Math.round(ref)+'°)! Turn 90° CW—if backwards, tap Flip E/W.');
-  },300);
+    msg('4-Pt Cal locked on bytes '+magCal.idxA+' & '+magCal.idxB+' (score '+Math.round(best.score)+')!');
+  }
 }
 function msg(t){const e=document.getElementById('log');e.innerHTML=new Date().toLocaleTimeString()+': '+t+'<br>'+e.innerHTML;}
 function pushCloud(v,d){fetch(DB+'/wind.json',{method:'PUT',body:JSON.stringify({live:+v.toFixed(1),dir:d,updated:new Date().toISOString(),rows:rows})}).catch(()=>{});}
@@ -169,23 +153,10 @@ function drawArrow(cx,x,y,deg){
   cx.beginPath();cx.moveTo(0,-6);cx.lineTo(-3,-1);cx.lineTo(3,-1);cx.closePath();cx.fill();
   cx.restore();
 }
-function drawCake(cx,w,h){
-  const cxX=w/2,cxY=h/2,rad=Math.min(w,h)*0.38;
-  for(let i=0;i<16;i++){
-    const a0=(i*22.5-90)*Math.PI/180,a1=((i+1)*22.5-90)*Math.PI/180;
-    cx.beginPath();cx.moveTo(cxX,cxY);cx.arc(cxX,cxY,rad,a0,a1);cx.closePath();
-    cx.fillStyle=slices[i]?'#22c55e':'#334155';cx.fill();
-    cx.strokeStyle='#0f172a';cx.lineWidth=1.5;cx.stroke();
-  }
-  cx.fillStyle='#f8fafc';cx.font='bold 13px sans-serif';cx.textAlign='center';
-  cx.fillText('Spin Block 360° (>0.2 kts): '+slices.filter(Boolean).length+'/16',cxX,h-10);
-  cx.textAlign='left';
-}
 function draw(){
   const cv=document.getElementById('c'),cx=cv.getContext('2d'),dpr=window.devicePixelRatio||1,r=cv.getBoundingClientRect();
   cv.width=r.width*dpr;cv.height=r.height*dpr;cx.scale(dpr,dpr);
   const w=r.width,h=r.height;cx.clearRect(0,0,w,h);
-  if(calMode){drawCake(cx,w,h);return;}
   const pL=26,pR=14,pT=28,pB=22,pw=w-pL-pR,ph=h-pT-pB;let topY=25;
   for(let i=0;i<rows.length;i++)if(rows[i].g>topY)topY=Math.ceil((rows[i].g+5)/5)*5;
   cx.strokeStyle='#475569';cx.fillStyle='#94a3b8';cx.font='10px sans-serif';cx.lineWidth=1;
@@ -236,37 +207,22 @@ function commitMin(){
 function onPkt(e){
   const dv=e.target.value,m=parseFloat(calIn.value)||0.0442;
   if(dv.byteLength<6)return;
+  lastPkt=dv;
+  if(peekNext){peekNext=false;msg('Words: '+readWords(dv).join(', '));}
   const s=(dv.getUint16(0,true)/100)*KTS*m;
-  const mx=dv.getInt16(2,true),my=dv.getInt16(4,true);
-  curMx=mx;curMy=my;
-  if(calMode&&s>=MIN_SPD){
-    calPts.push([mx,my]);
-    let minX=9999,maxX=-9999,minY=9999,maxY=-9999;
-    for(const [px,py] of calPts){if(px<minX)minX=px;if(px>maxX)maxX=px;if(py<minY)minY=py;if(py>maxY)maxY=py;}
-    if(maxX-minX>6&&maxY-minY>6){
-      const cx=(minX+maxX)/2,cy=(minY+maxY)/2;
-      slices.fill(false);
-      for(const [px,py] of calPts){
-        const ang=((Math.atan2(py-cy,px-cx)*180/Math.PI)+360)%360;
-        slices[Math.floor(ang/22.5)%16]=true;
-      }
-      const cnt=slices.filter(Boolean).length;
-      if(cnt!==lastSliceCnt){
-        lastSliceCnt=cnt;document.getElementById('btnMag').textContent=cnt+'/16 Done';draw();
-        if(cnt===16)finishCake();
-      }
+  if(dv.byteLength>magCal.idxB+1){
+    const m1=dv.getInt16(magCal.idxA,true),m2=dv.getInt16(magCal.idxB,true);
+    const x=(m1-magCal.cx)/(magCal.rx||1),y=((m2-magCal.cy)/(magCal.ry||1))*(magCal.flip||1);
+    if(s>=MIN_SPD&&(x!==0||y!==0)){
+      const rawRad=((Math.atan2(y,x)*180/Math.PI)+(magCal.off||0))*Math.PI/180;
+      sSin=sSin===null?Math.sin(rawRad):(0.65*sSin+0.35*Math.sin(rawRad));
+      sCos=sCos===null?Math.cos(rawRad):(0.65*sCos+0.35*Math.cos(rawRad));
+      lastDir=Math.round(((Math.atan2(sSin,sCos)*180/Math.PI)+360)%360);
+      document.getElementById('vDir').textContent=dirCard(lastDir);
+      bSin+=sSin;bCos+=sCos;bDirCnt++;
+    }else{
+      lastDir=null;sSin=null;sCos=null;document.getElementById('vDir').textContent='--';
     }
-  }
-  const x=(mx-magCal.cx)/(magCal.rx||1),y=((my-magCal.cy)/(magCal.ry||1))*(magCal.flip||-1);
-  if(s>=MIN_SPD&&(x!==0||y!==0)){
-    const rawRad=((Math.atan2(y,x)*180/Math.PI)+(magCal.off||0))*Math.PI/180;
-    sSin=sSin===null?Math.sin(rawRad):(0.65*sSin+0.35*Math.sin(rawRad));
-    sCos=sCos===null?Math.cos(rawRad):(0.65*sCos+0.35*Math.cos(rawRad));
-    lastDir=Math.round(((Math.atan2(sSin,sCos)*180/Math.PI)+360)%360);
-    document.getElementById('vDir').textContent=dirCard(lastDir);
-    bSin+=sSin;bCos+=sCos;bDirCnt++;
-  }else{
-    lastDir=null;sSin=null;sCos=null;document.getElementById('vDir').textContent='--';
   }
   if(s>=0&&s<120){
     lastLive=s;document.getElementById('vLive').textContent=s.toFixed(1);bSum+=s;bCnt++;if(s>bGust)bGust=s;
@@ -285,7 +241,7 @@ async function subDev(dev){
 function onDisc(){setBtn(false);lastDir=null;document.getElementById('vDir').textContent='--';if(stopped)return;msg('Reconnecting in 3s...');clearTimeout(timer);timer=setTimeout(async()=>{if(!stopped&&devRef){try{await subDev(devRef);}catch(e){onDisc();}}},3000);}
 async function toggleBLE(){
   if(devRef&&(devRef.gatt.connected||timer)){stopped=true;clearTimeout(timer);timer=null;commitMin();if(devRef.gatt.connected)devRef.gatt.disconnect();devRef=null;lastDir=null;document.getElementById('vDir').textContent='--';setBtn(false);msg('Stopped.');return;}
-  stopped=false;await startPhoneRef();msg('Searching TE-WEM-01...');
+  stopped=false;msg('Searching TE-WEM-01...');
   try{
     if(!navigator.bluetooth)throw new Error('Open in Bluefy on iOS');
     const dev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'TE-WEM-01'}],optionalServices:['0000181a-0000-1000-8000-00805f9b34fb','6a220001-4f03-41b0-ce48-7b3880d357d6','0000fff0-0000-1000-8000-00805f9b34fb','0000180a-0000-1000-8000-00805f9b34fb','0000180f-0000-1000-8000-00805f9b34fb']});
