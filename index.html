@@ -121,15 +121,14 @@ function commitMin(){
   bSum=0;bCnt=0;bGust=0;bSin=0;bCos=0;bStart=Date.now();refresh();if(isAdmin)pushCloud(lastLive,lastDir);
 }
 function onPkt(e){
-  const dv=e.target.value,m=parseFloat(calIn.value)||0.0442,t=dv.getUint8(0);
-  let hex=[];for(let i=0;i<dv.byteLength;i++)hex.push(dv.getUint8(i).toString(16).padStart(2,'0'));
-  let s=0,rawD=null;
-  if((t===0x53||t===0x18)&&dv.byteLength>=11){s=(dv.getInt16(7,true)/100)*KTS*m;rawD=dv.getUint16(9,true);}
-  else if(dv.byteLength>=4){s=(dv.getUint16(0,true)/100)*KTS*m;rawD=dv.getUint16(2,true);}
-  else if(dv.byteLength>=2){s=(dv.getUint16(0,true)/100)*KTS*m;}
-  if(rawD!==null&&rawD!==65535){
-    let deg=rawD>360?rawD/10:rawD;
-    if(deg>=0&&deg<=360){lastDir=Math.round(deg)%360;document.getElementById('vDir').textContent=degTxt(lastDir);const rad=lastDir*Math.PI/180;bSin+=Math.sin(rad);bCos+=Math.cos(rad);}
+  const dv=e.target.value,m=parseFloat(calIn.value)||0.0442;
+  if(dv.byteLength<12)return;
+  const s=(dv.getUint16(0,true)/100)*KTS*m;
+  const deg=dv.getUint16(10,true);
+  if(deg>=0&&deg<=360){
+    lastDir=Math.round(deg)%360;
+    document.getElementById('vDir').textContent=degTxt(lastDir);
+    const rad=lastDir*Math.PI/180;bSin+=Math.sin(rad);bCos+=Math.cos(rad);
   }
   if(s>=0&&s<120){
     lastLive=s;document.getElementById('vLive').textContent=s.toFixed(1);bSum+=s;bCnt++;if(s>bGust)bGust=s;
