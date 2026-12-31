@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Levi's Beach Wind Meter v4.1</title>
+<title>Levi's Beach Wind Meter v4.3</title>
 <style>
 body{font-family:sans-serif;background:#0f172a;color:#f8fafc;margin:0;padding:12px}
 h1{font-size:1.2rem;margin:0 0 6px;color:#38bdf8;display:flex;align-items:center;gap:8px}
@@ -24,14 +24,14 @@ button:disabled{opacity:.4}
 .lbl{font-size:.6rem;color:#94a3b8}.val{font-size:1.25rem;font-weight:700;margin-top:4px;line-height:1.15;font-variant-numeric:tabular-nums}
 .box{background:#1e293b;padding:8px;border-radius:8px;margin-bottom:10px}
 canvas{width:100%;height:225px;display:block;touch-action:none;cursor:grab}
-.leg{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;font-size:.75rem;margin-top:6px}
+.leg{display:flex;gap:12px;justify-content:center;align-items:center;flex-wrap:wrap;font-size:.75rem;margin-top:6px}
 #log{background:#020617;border:1px solid #334155;padding:8px;border-radius:8px;font:12px monospace;color:#94a3b8;height:95px;overflow-y:auto}
 .hide{display:none!important}
 </style>
 </head>
 <body>
-<h1>Levi's Beach Wind Meter <span class="ver">v4.1</span></h1>
-<div class="sub" id="statusLine">Loading v4.1...</div>
+<h1>Levi's Beach Wind Meter <span class="ver">v4.3</span></h1>
+<div class="sub" id="statusLine">Loading v4.3...</div>
 <div class="row">
   <button id="btnConnect" class="admin" onclick="toggleBLE()">1. Connect TE-WEM-01</button>
   <button id="btnDownload" onclick="saveCSV()" disabled>2. Save CSV</button>
@@ -56,16 +56,15 @@ canvas{width:100%;height:225px;display:block;touch-action:none;cursor:grab}
   <canvas id="c"></canvas>
   <div class="leg">
     <span style="color:#38bdf8">-- 1m Avg</span>
-    <span style="color:#4ade80">-- 10m Avg</span>
     <span style="color:#f97316">-- 1m Gust</span>
     <span style="color:#cbd5e1">↓ 1m Dir</span>
-    <button id="btnSpan" onclick="toggleSpan()">View: 1H</button>
+    <button id="btnSpan" onclick="toggleSpan()">View: 30M</button>
   </div>
 </div>
-<div id="log">Waiting for script (v4.1)...</div>
+<div id="log">Waiting for script (v4.3)...</div>
 <script>
-const APP_VER='v4.1',MIN_SPD=0.2,MAX_MINS=240;
-let winMins=60;
+const APP_VER='v4.3',MIN_SPD=0.2,MAX_MINS=240;
+let winMins=30;
 const DB=['https://','levi-s-beach-wind-meter-default-rtdb','.firebaseio.com'].join('');
 const KTS=1.94384,DEF='0.0442',isAdmin=new URLSearchParams(location.search).get('admin')==='1';
 const DIRS=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
@@ -85,8 +84,9 @@ const calIn=document.getElementById('calFactor'),sCal=localStorage.getItem('kw_c
 calIn.value=(sCal&&sCal!=='0.0625'&&sCal!=='0.0367')?sCal:DEF;localStorage.setItem('kw_cal',calIn.value);
 function saveCal(){localStorage.setItem('kw_cal',calIn.value);msg('Scale: '+calIn.value);}
 function toggleSpan(){
-  winMins=winMins===60?240:60;panOff=0;
-  document.getElementById('btnSpan').textContent=winMins===60?'View: 1H':'View: 4H';
+  winMins=winMins===30?60:(winMins===60?240:30);panOff=0;
+  const lbl=winMins===30?'30M':(winMins===60?'1H':'4H');
+  document.getElementById('btnSpan').textContent='View: '+lbl;
   draw();
 }
 function autoCal(){
@@ -199,18 +199,21 @@ function draw(){
   for(let i=0;i<=5;i++){const y=pT+ph-(i/5)*ph;cx.beginPath();cx.moveTo(pL,y);cx.lineTo(w-pR,y);cx.stroke();cx.fillText(Math.round((topY/5)*i),3,y+3);}
   if(vis.length<2)return;
   const gx=i=>pL+(i/(vis.length-1))*pw,gy=v=>pT+ph-(v/topY)*ph;
-  const ticks=6;
-  for(let t=0;t<ticks;t++){
-    const idx=Math.round(t*(vis.length-1)/(ticks-1)),x=gx(idx),lbl=fmtHM(vis[idx].iso);
-    cx.strokeStyle='#334155';cx.beginPath();cx.moveTo(x,pT);cx.lineTo(x,pT+ph);cx.stroke();
-    cx.fillStyle='#94a3b8';const tw=cx.measureText(lbl).width;
-    const tx=t===0?x:(t===ticks-1?x-tw:x-tw/2);
-    cx.fillText(lbl,Math.max(pL,Math.min(w-pR-tw,tx)),h-5);
-    const dVal=vis[idx].dir;
-    if(dVal!==null&&dVal!==undefined&&!isNaN(dVal)&&vis[idx].s>0){
-      const dl=dirCard(dVal),dw=cx.measureText(dl).width;
-      const dx=Math.max(pL,Math.min(w-pR-dw,x-dw/2));
-      cx.fillStyle='#cbd5e1';cx.fillText(dl,dx,10);drawArrow(cx,dx+dw/2,19,dVal);
+  const step=winMins===30?5:(winMins===60?10:40);
+  for(let i=0;i<vis.length;i++){
+    const dt=new Date(vis[i].iso),mins=dt.getMinutes();
+    if(mins%step===0){
+      const x=gx(i),lbl=fmtHM(vis[i].iso);
+      cx.strokeStyle='#334155';cx.beginPath();cx.moveTo(x,pT);cx.lineTo(x,pT+ph);cx.stroke();
+      cx.fillStyle='#94a3b8';const tw=cx.measureText(lbl).width;
+      cx.fillText(lbl,Math.max(pL,Math.min(w-pR-tw,x-tw/2)),h-5);
+      let dVal=vis[i].dir;
+      if((dVal===null||dVal===undefined)&&i>=vis.length-2&&lastDir!==null)dVal=lastDir;
+      if(dVal!==null&&dVal!==undefined&&!isNaN(dVal)){
+        const dl=dirCard(dVal),dw=cx.measureText(dl).width;
+        const dx=Math.max(pL,Math.min(w-pR-dw,x-dw/2));
+        cx.fillStyle='#cbd5e1';cx.fillText(dl,dx,10);drawArrow(cx,dx+dw/2,19,dVal);
+      }
     }
   }
   const ln=(k,c,lw)=>{
@@ -222,7 +225,7 @@ function draw(){
     });
     cx.stroke();
   };
-  ln('g','#f97316',1.3);ln('s','#38bdf8',1.8);ln('a10','#4ade80',2.4);
+  ln('g','#f97316',1.3);ln('s','#38bdf8',2.0);
   if(panOff>0){cx.fillStyle='#fb923c';cx.font='bold 10px sans-serif';cx.fillText('◀ History (-'+panOff+'m)',pL+4,pT+12);}
 }
 function refresh(){
@@ -322,7 +325,6 @@ setInterval(()=>{
   const curMin=Math.floor(Date.now()/60000);
   if(curMin!==lastTickMin){lastTickMin=curMin;if(isAdmin)commitMin();else draw();}
 },1000);
-if(isAdmin){document.getElementById('statusLine').textContent='Broadcaster Mode ('+APP_VER+')';refresh();msg('Ready '+APP_VER+'! Tap 1. Connect TE-WEM-01.');}else{pullCloud();setInterval(pullCloud,5000);msg('Viewer Mode ('+APP_VER+'): Updating every 5s.');}
 </script>
 </body>
 </html>
