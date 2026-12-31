@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Levi's Beach Wind Meter v2.8</title>
+<title>Levi's Beach Wind Meter v2.9</title>
 <style>
 body{font-family:sans-serif;background:#0f172a;color:#f8fafc;margin:0;padding:12px}
 h1{font-size:1.2rem;margin:0 0 6px;color:#38bdf8;display:flex;align-items:center;gap:8px}
@@ -13,11 +13,11 @@ h1{font-size:1.2rem;margin:0 0 6px;color:#38bdf8;display:flex;align-items:center
 button{padding:10px 12px;border:0;border-radius:8px;font-weight:700;font-size:.9rem;color:#fff}
 #btnConnect{background:#0284c7}#btnConnect.active{background:#ea580c}
 #btnDownload{background:#16a34a}#btnClear{background:#dc2626}
-.sm{padding:6px 8px;font-size:.75rem;background:#7c3aed}
+.sm{padding:6px 8px;font-size:.73rem;background:#7c3aed}
 #btnMag.calibrating{background:#ea580c}
 button:disabled{opacity:.4}
-.cal{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:10px;font-size:.8rem;background:#1e293b;padding:8px;border-radius:8px}
-.cal input{width:60px;padding:4px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#fff;font-weight:700}
+.cal{display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap;margin-bottom:10px;font-size:.8rem;background:#1e293b;padding:8px;border-radius:8px}
+.cal input{width:58px;padding:4px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#fff;font-weight:700}
 .grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin-bottom:10px}
 .card{background:#1e293b;padding:8px 2px;border-radius:8px;text-align:center;overflow:hidden}
 .lbl{font-size:.6rem;color:#94a3b8}.val{font-size:1.1rem;font-weight:700;margin-top:3px;line-height:1.15;font-variant-numeric:tabular-nums}
@@ -29,8 +29,8 @@ canvas{width:100%;height:205px;display:block}
 </style>
 </head>
 <body>
-<h1>Levi's Beach Wind Meter <span class="ver">v2.8</span></h1>
-<div class="sub" id="statusLine">Loading v2.8...</div>
+<h1>Levi's Beach Wind Meter <span class="ver">v2.9</span></h1>
+<div class="sub" id="statusLine">Loading v2.9...</div>
 <div class="row">
   <button id="btnConnect" class="admin" onclick="toggleBLE()">1. Connect TE-WEM-01</button>
   <button id="btnDownload" onclick="saveCSV()" disabled>2. Save CSV</button>
@@ -38,10 +38,11 @@ canvas{width:100%;height:205px;display:block}
 </div>
 <div class="cal admin">
   <div><label>Scale:</label><input type="number" id="calFactor" value="0.0442" step="0.0005" onchange="saveCal()"></div>
-  <div style="display:flex;gap:5px">
+  <div style="display:flex;gap:4px">
     <button class="sm" onclick="autoCal()">Speed</button>
     <button id="btnMag" class="sm" onclick="toggleMagCal()">Spin Cal</button>
     <button class="sm" onclick="alignToPhone()">Align Phone</button>
+    <button class="sm" style="background:#475569" onclick="resetMag()">Reset</button>
   </div>
 </div>
 <div class="grid">
@@ -55,9 +56,9 @@ canvas{width:100%;height:205px;display:block}
   <canvas id="c"></canvas>
   <div class="leg"><span style="color:#38bdf8">-- 1m Avg</span><span style="color:#4ade80">-- 10m Avg</span><span style="color:#f97316">-- 1m Gust</span></div>
 </div>
-<div id="log">Waiting for script (v2.8)...</div>
+<div id="log">Waiting for script (v2.9)...</div>
 <script>
-const APP_VER='v2.8';
+const APP_VER='v2.9';
 const DB=['https://','levi-s-beach-wind-meter-default-rtdb','.firebaseio.com'].join('');
 const KTS=1.94384,DEF='0.0442',isAdmin=new URLSearchParams(location.search).get('admin')==='1';
 const DIRS=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
@@ -67,9 +68,12 @@ function fmtHM(iso){const d=new Date(iso);return isNaN(d)?'':d.toTimeString().sl
 if(!isAdmin)document.querySelectorAll('.admin').forEach(e=>e.classList.add('hide'));
 let rows=JSON.parse(localStorage.getItem('kw_1m')||'[]'),maxG=0,devRef=null,stopped=false,timer=null,lastLive=0,lastDir=null,phoneDir=null,lastPush=0;
 let bSum=0,bCnt=0,bGust=0,bSin=0,bCos=0,bStart=Date.now(),sSin=null,sCos=null,compassOn=false,curMx=0,curMy=0;
-let magCal=JSON.parse(localStorage.getItem('kw_mag')||'{"cx":0,"cy":0,"a":1,"b":0,"c":0,"d":1,"flip":1,"off":0}');
-if(!magCal.a){magCal={cx:0,cy:0,a:1,b:0,c:0,d:1,flip:1,off:0};}
-let calMode=false,pts=[];
+let magCal={cx:0,cy:0,rx:1,ry:1,off:0};
+try{
+  const savedM=JSON.parse(localStorage.getItem('kw_mag'));
+  if(savedM&&isFinite(savedM.cx)&&isFinite(savedM.cy)&&savedM.rx>0&&savedM.ry>0&&isFinite(savedM.off))magCal=savedM;
+}catch(e){}
+let calMode=false,minX=9999,maxX=-9999,minY=9999,maxY=-9999;
 const calIn=document.getElementById('calFactor'),sCal=localStorage.getItem('kw_cal');
 calIn.value=(sCal&&sCal!=='0.0625'&&sCal!=='0.0367')?sCal:DEF;localStorage.setItem('kw_cal',calIn.value);
 function saveCal(){localStorage.setItem('kw_cal',calIn.value);msg('Scale: '+calIn.value);}
@@ -78,10 +82,16 @@ function autoCal(){
   const real=parseFloat(prompt('Our app: '+cur.toFixed(1)+' kts.\nEnter WindMeter app reading (kts):'));if(!real||real<=0)return;
   calIn.value=+((parseFloat(calIn.value)||0.0442)*(real/cur)).toFixed(4);saveCal();
 }
+function resetMag(){
+  magCal={cx:0,cy:0,rx:1,ry:1,off:0};sSin=null;sCos=null;calMode=false;
+  localStorage.removeItem('kw_mag');
+  const b=document.getElementById('btnMag');b.textContent='Spin Cal';b.classList.remove('calibrating');
+  msg('Compass calibration reset!');
+}
 function onCompass(e){
   let h=e.webkitCompassHeading;
   if((h===undefined||h===null)&&e.alpha!==null)h=(360-e.alpha)%360;
-  if(h!==undefined&&h!==null&&!isNaN(h))phoneDir=Math.round(((h%360)+360)%360);
+  if(h!==undefined&&h!==null&&isFinite(h))phoneDir=Math.round(((h%360)+360)%360);
 }
 async function startPhoneRef(){
   if(compassOn)return;
@@ -93,53 +103,40 @@ async function startPhoneRef(){
     window.addEventListener('deviceorientation',onCompass,true);compassOn=true;
   }catch(e){}
 }
-function fitEllipse(p){
-  let sx=0,sy=0;for(const [x,y] of p){sx+=x;sy+=y;}
-  const cx=sx/p.length,cy=sy/p.length;
-  let sxx=0,syy=0,sxy=0;
-  for(const [x,y] of p){const dx=x-cx,dy=y-cy;sxx+=dx*dx;syy+=dy*dy;sxy+=dx*dy;}
-  sxx/=p.length;syy/=p.length;sxy/=p.length;
-  const tr=sxx+syy,det=sxx*syy-sxy*sxy,disc=Math.sqrt(Math.max(0,tr*tr/4-det));
-  const l1=Math.max(1,tr/2+disc),l2=Math.max(1,tr/2-disc);
-  const th=0.5*Math.atan2(2*sxy,sxx-syy),ct=Math.cos(th),st=Math.sin(th);
-  const r1=Math.sqrt(2*l1),r2=Math.sqrt(2*l2);
-  return {cx,cy,a:ct*ct/r1+st*st/r2,b:ct*st*(1/r1-1/r2),c:ct*st*(1/r1-1/r2),d:st*st/r1+ct*ct/r2};
-}
 function toggleMagCal(){
   const b=document.getElementById('btnMag');
   if(!calMode){
-    calMode=true;pts=[];delete magCal.p1;
+    calMode=true;minX=9999;maxX=-9999;minY=9999;maxY=-9999;delete magCal.p1;
     b.textContent='Finish';b.classList.add('calibrating');
-    msg('Keep meter level! Spin 360° slowly on a flat table, then tap Finish.');
+    msg('Spin meter flat 2-3 times slowly, then tap Finish!');
   }else{
     calMode=false;b.textContent='Spin Cal';b.classList.remove('calibrating');
-    if(pts.length>=15){
-      const e=fitEllipse(pts);
-      magCal.cx=e.cx;magCal.cy=e.cy;magCal.a=e.a;magCal.b=e.b;magCal.c=e.c;magCal.d=e.d;
+    if(maxX-minX>10&&maxY-minY>10){
+      magCal.cx=(minX+maxX)/2;magCal.cy=(minY+maxY)/2;
+      magCal.rx=Math.max(1,(maxX-minX)/2);magCal.ry=Math.max(1,(maxY-minY)/2);
       sSin=null;sCos=null;
       localStorage.setItem('kw_mag',JSON.stringify(magCal));
-      msg('Ellipse fitted! Now tap Align Phone, turn 180°, & tap Align Phone again.');
-    }else{msg('Spin slower for 10s, then tap Finish.');}
+      msg('Spin saved (rx:'+Math.round(magCal.rx)+' ry:'+Math.round(magCal.ry)+')! Now tap Align Phone.');
+    }else{msg('Spin wider/slower and try again.');}
   }
 }
 function calcAng(mx,my){
-  const dx=mx-magCal.cx,dy=my-magCal.cy;
-  const x=magCal.a*dx+magCal.b*dy,y=(magCal.c*dx+magCal.d*dy)*(magCal.flip||1);
+  const x=(mx-magCal.cx)/(magCal.rx||1),y=(my-magCal.cy)/(magCal.ry||1);
   return (Math.atan2(y,x)*180/Math.PI);
 }
 async function alignToPhone(){
   await startPhoneRef();
-  if(lastDir===null)return alert('Connect meter first.');
+  if(curMx===0&&curMy===0)return alert('Connect meter first.');
   setTimeout(()=>{
     const ref=phoneDir!==null?phoneDir:parseFloat(prompt('Enter true compass heading (0-359°):'));
-    if(ref===null||isNaN(ref))return;
+    if(ref===null||!isFinite(ref))return;
     if(!magCal.p1){
       magCal.p1={mx:curMx,my:curMy,ref:ref};
       const rawDeg=calcAng(curMx,curMy);
       magCal.off=Math.round(((ref-rawDeg)%360+360)%360);
       sSin=null;sCos=null;
       localStorage.setItem('kw_mag',JSON.stringify(magCal));
-      msg('Point 1 saved ('+Math.round(ref)+'°)! Turn 180° & tap Align Phone again to lock center.');
+      msg('Point 1 ('+Math.round(ref)+'°) locked! Turn 180° & tap Align Phone again.');
     }else{
       magCal.cx=(magCal.p1.mx+curMx)/2;
       magCal.cy=(magCal.p1.my+curMy)/2;
@@ -150,7 +147,7 @@ async function alignToPhone(){
       delete magCal.p1;
       sSin=null;sCos=null;
       localStorage.setItem('kw_mag',JSON.stringify(magCal));
-      msg('2-Point Opposite Lock complete! 0° & 180° centered.');
+      msg('2-Point Lock complete! Offset: '+magCal.off+'°');
     }
   },300);
 }
@@ -214,13 +211,14 @@ function onPkt(e){
   const s=(dv.getUint16(0,true)/100)*KTS*m;
   const mx=dv.getInt16(2,true),my=dv.getInt16(4,true);
   curMx=mx;curMy=my;
-  if(calMode)pts.push([mx,my]);
-  const dx=mx-magCal.cx,dy=my-magCal.cy;
-  const x=magCal.a*dx+magCal.b*dy,y=(magCal.c*dx+magCal.d*dy)*(magCal.flip||1);
+  if(calMode){
+    if(mx<minX)minX=mx;if(mx>maxX)maxX=mx;if(my<minY)minY=my;if(my>maxY)maxY=my;
+  }
+  const x=(mx-magCal.cx)/(magCal.rx||1),y=(my-magCal.cy)/(magCal.ry||1);
   if(x!==0||y!==0){
     const rawRad=((Math.atan2(y,x)*180/Math.PI)+(magCal.off||0))*Math.PI/180;
-    sSin=sSin===null?Math.sin(rawRad):(0.95*sSin+0.05*Math.sin(rawRad));
-    sCos=sCos===null?Math.cos(rawRad):(0.95*sCos+0.05*Math.cos(rawRad));
+    sSin=sSin===null?Math.sin(rawRad):(0.92*sSin+0.08*Math.sin(rawRad));
+    sCos=sCos===null?Math.cos(rawRad):(0.92*sCos+0.08*Math.cos(rawRad));
     lastDir=Math.round(((Math.atan2(sSin,sCos)*180/Math.PI)+360)%360);
     document.getElementById('vDir').innerHTML=degHtml(lastDir);
     bSin+=sSin;bCos+=sCos;
