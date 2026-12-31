@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Levi's Beach Wind Meter v2.1</title>
+<title>Levi's Beach Wind Meter v2.2</title>
 <style>
 body{font-family:sans-serif;background:#0f172a;color:#f8fafc;margin:0;padding:12px}
 h1{font-size:1.2rem;margin:0 0 6px;color:#38bdf8;display:flex;align-items:center;gap:8px}
@@ -12,10 +12,12 @@ h1{font-size:1.2rem;margin:0 0 6px;color:#38bdf8;display:flex;align-items:center
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 button{padding:10px 12px;border:0;border-radius:8px;font-weight:700;font-size:.9rem;color:#fff}
 #btnConnect{background:#0284c7}#btnConnect.active{background:#ea580c}
-#btnDownload{background:#16a34a}#btnClear{background:#dc2626}#btnCal{background:#7c3aed;padding:6px 10px;font-size:.8rem}
+#btnDownload{background:#16a34a}#btnClear{background:#dc2626}
+.sm{padding:6px 9px;font-size:.78rem;background:#7c3aed}
+#btnMag.calibrating{background:#ea580c}
 button:disabled{opacity:.4}
-.cal{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;font-size:.85rem;background:#1e293b;padding:8px;border-radius:8px}
-.cal input{width:70px;padding:4px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#fff;font-weight:700}
+.cal{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:10px;font-size:.8rem;background:#1e293b;padding:8px;border-radius:8px}
+.cal input{width:62px;padding:4px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#fff;font-weight:700}
 .grid{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-bottom:10px}
 .card{background:#1e293b;padding:8px 2px;border-radius:8px;text-align:center}
 .lbl{font-size:.6rem;color:#94a3b8}.val{font-size:1.15rem;font-weight:700;margin-top:3px}
@@ -27,16 +29,19 @@ canvas{width:100%;height:205px;display:block}
 </style>
 </head>
 <body>
-<h1>Levi's Beach Wind Meter <span class="ver">v2.1</span></h1>
-<div class="sub" id="statusLine">Loading v2.1...</div>
+<h1>Levi's Beach Wind Meter <span class="ver">v2.2</span></h1>
+<div class="sub" id="statusLine">Loading v2.2...</div>
 <div class="row">
   <button id="btnConnect" class="admin" onclick="toggleBLE()">1. Connect TE-WEM-01</button>
   <button id="btnDownload" onclick="saveCSV()" disabled>2. Save CSV</button>
   <button id="btnClear" class="admin" onclick="resetLog()">Clear</button>
 </div>
 <div class="cal admin">
-  <div><label>Scale: </label><input type="number" id="calFactor" value="0.0442" step="0.0005" onchange="saveCal()"></div>
-  <button id="btnCal" onclick="autoCal()">Auto-Calibrate</button>
+  <div><label>Scale:</label><input type="number" id="calFactor" value="0.0442" step="0.0005" onchange="saveCal()"></div>
+  <div style="display:flex;gap:6px">
+    <button class="sm" onclick="autoCal()">Cal Speed</button>
+    <button id="btnMag" class="sm" onclick="toggleMagCal()">Cal Compass</button>
+  </div>
 </div>
 <div class="grid">
   <div class="card"><div class="lbl">LIVE</div><div class="val" id="vLive">--</div></div>
@@ -49,17 +54,19 @@ canvas{width:100%;height:205px;display:block}
   <canvas id="c"></canvas>
   <div class="leg"><span style="color:#38bdf8">-- 1m Avg</span><span style="color:#4ade80">-- 10m Avg</span><span style="color:#f97316">-- 1m Gust</span></div>
 </div>
-<div id="log">Waiting for script (v2.1)...</div>
+<div id="log">Waiting for script (v2.2)...</div>
 <script>
-const APP_VER='v2.1';
+const APP_VER='v2.2';
 const DB=['https://','levi-s-beach-wind-meter-default-rtdb','.firebaseio.com'].join('');
-const KTS=1.94384,DEF='0.0442',DIR_OFFSET=0,isAdmin=new URLSearchParams(location.search).get('admin')==='1';
+const KTS=1.94384,DEF='0.0442',isAdmin=new URLSearchParams(location.search).get('admin')==='1';
 const DIRS=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
 function degTxt(d){return(d===null||d===undefined||isNaN(d))?'--':DIRS[Math.round(((d%360)+360)%360/22.5)%16]+' '+Math.round(((d%360)+360)%360)+'°';}
 function fmtHM(iso){const d=new Date(iso);return isNaN(d)?'':d.toTimeString().slice(0,5);}
 if(!isAdmin)document.querySelectorAll('.admin').forEach(e=>e.classList.add('hide'));
-let rows=JSON.parse(localStorage.getItem('kw_1m')||'[]'),maxG=0,devRef=null,stopped=false,timer=null,lastLive=0,lastDir=null,lastPush=0,lastHex=0;
+let rows=JSON.parse(localStorage.getItem('kw_1m')||'[]'),maxG=0,devRef=null,stopped=false,timer=null,lastLive=0,lastDir=null,lastPush=0;
 let bSum=0,bCnt=0,bGust=0,bSin=0,bCos=0,bStart=Date.now();
+let magCal=JSON.parse(localStorage.getItem('kw_mag')||'{"cx":0,"cy":0,"off":0}');
+let calMode=false,minX=9999,maxX=-9999,minY=9999,maxY=-9999;
 const calIn=document.getElementById('calFactor'),sCal=localStorage.getItem('kw_cal');
 calIn.value=(sCal&&sCal!=='0.0625'&&sCal!=='0.0367')?sCal:DEF;localStorage.setItem('kw_cal',calIn.value);
 function saveCal(){localStorage.setItem('kw_cal',calIn.value);msg('Scale: '+calIn.value);}
@@ -67,6 +74,21 @@ function autoCal(){
   const cur=lastLive||parseFloat(prompt('Enter our app reading (kts):'));if(!cur||cur<=0)return;
   const real=parseFloat(prompt('Our app: '+cur.toFixed(1)+' kts.\nEnter WindMeter app reading (kts):'));if(!real||real<=0)return;
   calIn.value=+((parseFloat(calIn.value)||0.0442)*(real/cur)).toFixed(4);saveCal();
+}
+function toggleMagCal(){
+  const b=document.getElementById('btnMag');
+  if(!calMode){
+    calMode=true;minX=9999;maxX=-9999;minY=9999;maxY=-9999;
+    b.textContent='Finish Spin';b.classList.add('calibrating');
+    msg('COMPASS CAL: Slowly spin meter 360° flat, then tap Finish Spin!');
+  }else{
+    calMode=false;b.textContent='Cal Compass';b.classList.remove('calibrating');
+    if(maxX>minX&&maxY>minY){
+      magCal.cx=Math.round((minX+maxX)/2);magCal.cy=Math.round((minY+maxY)/2);
+      localStorage.setItem('kw_mag',JSON.stringify(magCal));
+      msg('Compass centered! cx:'+magCal.cx+' cy:'+magCal.cy);
+    }else{msg('Not enough rotation detected.');}
+  }
 }
 function msg(t){const e=document.getElementById('log');e.innerHTML=new Date().toLocaleTimeString()+': '+t+'<br>'+e.innerHTML;}
 function pushCloud(v,d){fetch(DB+'/wind.json',{method:'PUT',body:JSON.stringify({live:+v.toFixed(1),dir:d,updated:new Date().toISOString(),rows:rows})}).catch(()=>{});}
@@ -124,18 +146,18 @@ function commitMin(){
 }
 function onPkt(e){
   const dv=e.target.value,m=parseFloat(calIn.value)||0.0442;
-  if(dv.byteLength<8)return;
+  if(dv.byteLength<6)return;
   const s=(dv.getUint16(0,true)/100)*KTS*m;
   const mx=dv.getInt16(2,true),my=dv.getInt16(4,true);
-  if(mx!==0||my!==0){
-    let deg=(Math.atan2(my,mx)*180/Math.PI)+DIR_OFFSET;
+  if(calMode){
+    if(mx<minX)minX=mx;if(mx>maxX)maxX=mx;if(my<minY)minY=my;if(my>maxY)maxY=my;
+  }
+  const x=mx-magCal.cx,y=my-magCal.cy;
+  if(x!==0||y!==0){
+    let deg=(Math.atan2(y,x)*180/Math.PI)+(magCal.off||0);
     lastDir=Math.round((deg%360+360)%360);
     document.getElementById('vDir').textContent=degTxt(lastDir);
     const rad=lastDir*Math.PI/180;bSin+=Math.sin(rad);bCos+=Math.cos(rad);
-  }
-  if(Date.now()-lastHex>=2500){
-    lastHex=Date.now();
-    msg(APP_VER+' | Spd:'+s.toFixed(1)+' mx:'+mx+' my:'+my+' b8:'+dv.getUint16(8,true)+' b10:'+(dv.byteLength>=12?dv.getUint16(10,true):'-'));
   }
   if(s>=0&&s<120){
     lastLive=s;document.getElementById('vLive').textContent=s.toFixed(1);bSum+=s;bCnt++;if(s>bGust)bGust=s;
@@ -149,7 +171,7 @@ async function subDev(dev){
   if('wakeLock' in navigator)navigator.wakeLock.request('screen').catch(()=>{});
   let n=0;
   for(const sv of await srv.getPrimaryServices())for(const ch of await sv.getCharacteristics())if(ch.properties.notify||ch.properties.indicate){ch.removeEventListener('characteristicvaluechanged',onPkt);await ch.startNotifications();ch.addEventListener('characteristicvaluechanged',onPkt);n++;}
-  bStart=Date.now();setBtn(true);msg(n?'Recording '+APP_VER+' (Dir Test)!':'No stream.');
+  bStart=Date.now();setBtn(true);msg(n?'Recording '+APP_VER+'!':'No stream.');
 }
 function onDisc(){setBtn(false);if(stopped)return;msg('Reconnecting in 3s...');clearTimeout(timer);timer=setTimeout(async()=>{if(!stopped&&devRef){try{await subDev(devRef);}catch(e){onDisc();}}},3000);}
 async function toggleBLE(){
