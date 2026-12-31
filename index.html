@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Levi's Beach Wind Meter v3.8</title>
+<title>Levi's Beach Wind Meter v3.9</title>
 <style>
 body{font-family:sans-serif;background:#0f172a;color:#f8fafc;margin:0;padding:12px}
 h1{font-size:1.2rem;margin:0 0 6px;color:#38bdf8;display:flex;align-items:center;gap:8px}
@@ -29,8 +29,8 @@ canvas{width:100%;height:225px;display:block}
 </style>
 </head>
 <body>
-<h1>Levi's Beach Wind Meter <span class="ver">v3.8</span></h1>
-<div class="sub" id="statusLine">Loading v3.8...</div>
+<h1>Levi's Beach Wind Meter <span class="ver">v3.9</span></h1>
+<div class="sub" id="statusLine">Loading v3.9...</div>
 <div class="row">
   <button id="btnConnect" class="admin" onclick="toggleBLE()">1. Connect TE-WEM-01</button>
   <button id="btnDownload" onclick="saveCSV()" disabled>2. Save CSV</button>
@@ -41,7 +41,6 @@ canvas{width:100%;height:225px;display:block}
   <div style="display:flex;gap:4px;flex-wrap:wrap">
     <button class="sm" onclick="autoCal()">Speed</button>
     <button id="btn4Pt" class="sm" onclick="step4Pt()">4-Pt Cal</button>
-    <button class="sm" style="background:#0d9488" onclick="logBytes()">Peek Bytes</button>
     <button class="sm" style="background:#475569" onclick="resetMag()">Reset</button>
   </div>
 </div>
@@ -56,9 +55,9 @@ canvas{width:100%;height:225px;display:block}
   <canvas id="c"></canvas>
   <div class="leg"><span style="color:#38bdf8">-- 1m Avg</span><span style="color:#4ade80">-- 10m Avg</span><span style="color:#f97316">-- 1m Gust</span><span style="color:#cbd5e1">↓ 1m Dir</span></div>
 </div>
-<div id="log">Waiting for script (v3.8)...</div>
+<div id="log">Waiting for script (v3.9)...</div>
 <script>
-const APP_VER='v3.8',MIN_SPD=0.2;
+const APP_VER='v3.9',MIN_SPD=0.2;
 const DB=['https://','levi-s-beach-wind-meter-default-rtdb','.firebaseio.com'].join('');
 const KTS=1.94384,DEF='0.0442',isAdmin=new URLSearchParams(location.search).get('admin')==='1';
 const DIRS=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
@@ -66,11 +65,11 @@ function dirCard(d){if(d===null||d===undefined||isNaN(d))return'--';const deg=Ma
 function fmtHM(iso){const d=new Date(iso);return isNaN(d)?'':d.toTimeString().slice(0,5);}
 if(!isAdmin)document.querySelectorAll('.admin').forEach(e=>e.classList.add('hide'));
 let rows=JSON.parse(localStorage.getItem('kw_1m')||'[]'),maxG=0,devRef=null,stopped=false,timer=null,lastLive=0,lastDir=null,lastPush=0;
-let bSum=0,bCnt=0,bGust=0,bSin=0,bCos=0,bDirCnt=0,bStart=Date.now(),sSin=null,sCos=null,lastPkt=null,peekNext=false;
-let magCal={idxA:8,idxB:10,cx:0,cy:0,rx:1,ry:1,flip:1,off:0};
+let bSum=0,bCnt=0,bGust=0,bSin=0,bCos=0,bDirCnt=0,bStart=Date.now(),sSin=null,sCos=null,lastPkt=null;
+let magCal={idxA:8,idxB:10,cx:0,cy:0,m00:1,m01:0,m10:0,m11:1};
 try{
   const savedM=JSON.parse(localStorage.getItem('kw_mag'));
-  if(savedM&&isFinite(savedM.cx)&&isFinite(savedM.cy)&&savedM.rx>0&&savedM.ry>0&&isFinite(savedM.off))magCal=savedM;
+  if(savedM&&isFinite(savedM.cx)&&isFinite(savedM.m00)&&isFinite(savedM.m11))magCal=savedM;
 }catch(e){}
 let calStep=0,calSamples=[];
 const calIn=document.getElementById('calFactor'),sCal=localStorage.getItem('kw_cal');
@@ -82,12 +81,11 @@ function autoCal(){
   calIn.value=+((parseFloat(calIn.value)||0.0442)*(real/cur)).toFixed(4);saveCal();
 }
 function resetMag(){
-  magCal={idxA:8,idxB:10,cx:0,cy:0,rx:1,ry:1,flip:1,off:0};sSin=null;sCos=null;calStep=0;calSamples=[];
+  magCal={idxA:8,idxB:10,cx:0,cy:0,m00:1,m01:0,m10:0,m11:1};sSin=null;sCos=null;calStep=0;calSamples=[];
   localStorage.removeItem('kw_mag');
   const b=document.getElementById('btn4Pt');b.textContent='4-Pt Cal';b.classList.remove('calibrating');
   msg('Compass reset!');
 }
-function logBytes(){peekNext=true;msg('Reading next packet bytes...');}
 function readWords(dv){
   let w=[];for(let i=0;i+1<dv.byteLength;i+=2)w.push(dv.getInt16(i,true));
   return w;
@@ -97,13 +95,13 @@ function step4Pt(){
   const b=document.getElementById('btn4Pt');
   if(calStep===0){
     calSamples=[];calStep=1;b.textContent='Tap at N';b.classList.add('calibrating');
-    msg('1/4: Point block NORTH (no blowing needed), then tap "Tap at N".');
+    msg('1/4: Point block NORTH, then tap "Tap at N".');
     return;
   }
   calSamples.push(readWords(lastPkt));
-  if(calStep===1){calStep=2;b.textContent='Tap at E';msg('2/4: Turn 90° clockwise to EAST, then tap "Tap at E".');}
-  else if(calStep===2){calStep=3;b.textContent='Tap at S';msg('3/4: Turn 90° clockwise to SOUTH, then tap "Tap at S".');}
-  else if(calStep===3){calStep=4;b.textContent='Tap at W';msg('4/4: Turn 90° clockwise to WEST, then tap "Tap at W".');}
+  if(calStep===1){calStep=2;b.textContent='Tap at E';msg('2/4: Turn 90° CW to EAST, then tap "Tap at E".');}
+  else if(calStep===2){calStep=3;b.textContent='Tap at S';msg('3/4: Turn 90° CW to SOUTH, then tap "Tap at S".');}
+  else if(calStep===3){calStep=4;b.textContent='Tap at W';msg('4/4: Turn 90° CW to WEST, then tap "Tap at W".');}
   else{
     calStep=0;b.textContent='4-Pt Cal';b.classList.remove('calibrating');
     const cands=[1,2,3,4,5,6];
@@ -119,18 +117,17 @@ function step4Pt(){
       }
     }
     const i=best.i,j=best.j;
-    const xs=calSamples.map(s=>s[i]),ys=calSamples.map(s=>s[j]);
-    const cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2;
-    const rx=Math.max(1,(Math.max(...xs)-Math.min(...xs))/2),ry=Math.max(1,(Math.max(...ys)-Math.min(...ys))/2);
-    const nAng=Math.atan2((calSamples[0][j]-cy)/ry,(calSamples[0][i]-cx)/rx)*180/Math.PI;
-    const eAng=Math.atan2((calSamples[1][j]-cy)/ry,(calSamples[1][i]-cx)/rx)*180/Math.PI;
-    const diff=((eAng-nAng)%360+360)%360;
-    const flip=diff>180?-1:1;
-    const nAngF=Math.atan2(flip*(calSamples[0][j]-cy)/ry,(calSamples[0][i]-cx)/rx)*180/Math.PI;
-    const off=Math.round(((-nAngF)%360+360)%360);
-    magCal={idxA:i*2,idxB:j*2,cx,cy,rx,ry,flip,off};sSin=null;sCos=null;
+    const pN=[calSamples[0][i],calSamples[0][j]],pE=[calSamples[1][i],calSamples[1][j]];
+    const pS=[calSamples[2][i],calSamples[2][j]],pW=[calSamples[3][i],calSamples[3][j]];
+    const cx=(pN[0]+pE[0]+pS[0]+pW[0])/4,cy=(pN[1]+pE[1]+pS[1]+pW[1])/4;
+    const ux=(pN[0]-pS[0])/2,uy=(pN[1]-pS[1])/2;
+    const vx=(pE[0]-pW[0])/2,vy=(pE[1]-pW[1])/2;
+    const det=ux*vy-uy*vx;
+    if(Math.abs(det)<1)return msg('Calibration failed—spin wider and try again.');
+    magCal={idxA:i*2,idxB:j*2,cx,cy,m00:vy/det,m01:-vx/det,m10:-uy/det,m11:ux/det};
+    sSin=null;sCos=null;
     localStorage.setItem('kw_mag',JSON.stringify(magCal));
-    msg('4-Pt Cal locked on bytes '+magCal.idxA+' & '+magCal.idxB+' (score '+Math.round(best.score)+')!');
+    msg('4-Pt Matrix locked on bytes '+magCal.idxA+' & '+magCal.idxB+'!');
   }
 }
 function msg(t){const e=document.getElementById('log');e.innerHTML=new Date().toLocaleTimeString()+': '+t+'<br>'+e.innerHTML;}
@@ -208,13 +205,13 @@ function onPkt(e){
   const dv=e.target.value,m=parseFloat(calIn.value)||0.0442;
   if(dv.byteLength<6)return;
   lastPkt=dv;
-  if(peekNext){peekNext=false;msg('Words: '+readWords(dv).join(', '));}
   const s=(dv.getUint16(0,true)/100)*KTS*m;
   if(dv.byteLength>magCal.idxB+1){
-    const m1=dv.getInt16(magCal.idxA,true),m2=dv.getInt16(magCal.idxB,true);
-    const x=(m1-magCal.cx)/(magCal.rx||1),y=((m2-magCal.cy)/(magCal.ry||1))*(magCal.flip||1);
-    if(s>=MIN_SPD&&(x!==0||y!==0)){
-      const rawRad=((Math.atan2(y,x)*180/Math.PI)+(magCal.off||0))*Math.PI/180;
+    const dx=dv.getInt16(magCal.idxA,true)-magCal.cx,dy=dv.getInt16(magCal.idxB,true)-magCal.cy;
+    const northComp=magCal.m00*dx+magCal.m01*dy;
+    const eastComp=magCal.m10*dx+magCal.m11*dy;
+    if(s>=MIN_SPD&&(northComp!==0||eastComp!==0)){
+      const rawRad=Math.atan2(eastComp,northComp);
       sSin=sSin===null?Math.sin(rawRad):(0.65*sSin+0.35*Math.sin(rawRad));
       sCos=sCos===null?Math.cos(rawRad):(0.65*sCos+0.35*Math.cos(rawRad));
       lastDir=Math.round(((Math.atan2(sSin,sCos)*180/Math.PI)+360)%360);
