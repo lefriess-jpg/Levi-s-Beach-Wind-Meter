@@ -83,7 +83,7 @@ function draw(){
   cv.width=r.width*dpr;cv.height=r.height*dpr;cx.scale(dpr,dpr);
   const w=r.width,h=r.height,pL=26,pR=12,pT=10,pB=22,pw=w-pL-pR,ph=h-pT-pB;cx.clearRect(0,0,w,h);let topY=25;
   for(let i=0;i<rows.length;i++)if(rows[i].g>topY)topY=Math.ceil((rows[i].g+5)/5)*5;
-  cx.strokeStyle='#334155';cx.fillStyle='#94a3b8';cx.font='10px sans-serif';
+  cx.strokeStyle='#475569';cx.fillStyle='#94a3b8';cx.font='10px sans-serif';cx.lineWidth=1;
   for(let i=0;i<=5;i++){const y=pT+ph-(i/5)*ph;cx.beginPath();cx.moveTo(pL,y);cx.lineTo(w-pR,y);cx.stroke();cx.fillText(Math.round((topY/5)*i),3,y+3);}
   if(rows.length===1){cx.fillText(fmtHM(rows[0].iso),pL,h-5);return;}
   if(rows.length<2)return;
@@ -91,7 +91,7 @@ function draw(){
   const ticks=Math.min(5,rows.length);
   for(let t=0;t<ticks;t++){
     const idx=Math.round(t*(rows.length-1)/(ticks-1)),x=gx(idx),lbl=fmtHM(rows[idx].iso);
-    cx.strokeStyle='#1e293b';cx.beginPath();cx.moveTo(x,pT);cx.lineTo(x,pT+ph);cx.stroke();
+    cx.strokeStyle='#334155';cx.beginPath();cx.moveTo(x,pT);cx.lineTo(x,pT+ph);cx.stroke();
     cx.fillStyle='#94a3b8';const tw=cx.measureText(lbl).width;
     const tx=t===0?x:(t===ticks-1?x-tw:x-tw/2);
     cx.fillText(lbl,Math.max(pL,Math.min(w-pR-tw,tx)),h-5);
@@ -127,8 +127,7 @@ function onPkt(e){
   if((t===0x53||t===0x18)&&dv.byteLength>=11){s=(dv.getInt16(7,true)/100)*KTS*m;rawD=dv.getUint16(9,true);}
   else if(dv.byteLength>=4){s=(dv.getUint16(0,true)/100)*KTS*m;rawD=dv.getUint16(2,true);}
   else if(dv.byteLength>=2){s=(dv.getUint16(0,true)/100)*KTS*m;}
-  msg('['+e.target.uuid.slice(4,8)+'] '+hex.join(' '));
-  if(rawD!==null){
+  if(rawD!==null&&rawD!==65535){
     let deg=rawD>360?rawD/10:rawD;
     if(deg>=0&&deg<=360){lastDir=Math.round(deg)%360;document.getElementById('vDir').textContent=degTxt(lastDir);const rad=lastDir*Math.PI/180;bSin+=Math.sin(rad);bCos+=Math.cos(rad);}
   }
