@@ -122,17 +122,14 @@ function commitMin(){
 }
 const DIR_OFFSET = 0; // Change to 90, 180, or 270 if needed after checking against a compass
 
+let lastLogT=0;
 function onPkt(e){
   const dv=e.target.value,m=parseFloat(calIn.value)||0.0442;
-  if(dv.byteLength<8)return;
+  if(dv.byteLength<12)return;
   const s=(dv.getUint16(0,true)/100)*KTS*m;
-  const mx=dv.getInt16(2,true);
-  const my=dv.getInt16(4,true);
-  if(mx!==0||my!==0){
-    let deg=(Math.atan2(my,mx)*180/Math.PI)+DIR_OFFSET;
-    lastDir=Math.round((deg%360+360)%360);
-    document.getElementById('vDir').textContent=degTxt(lastDir);
-    const rad=lastDir*Math.PI/180;bSin+=Math.sin(rad);bCos+=Math.cos(rad);
+  if(Date.now()-lastLogT>=1500){
+    lastLogT=Date.now();
+    msg('Spd:'+s.toFixed(1)+' | b2:'+dv.getInt16(2,true)+' b4:'+dv.getInt16(4,true)+' b8:'+dv.getUint16(8,true)+' b10:'+dv.getUint16(10,true));
   }
   if(s>=0&&s<120){
     lastLive=s;document.getElementById('vLive').textContent=s.toFixed(1);bSum+=s;bCnt++;if(s>bGust)bGust=s;
