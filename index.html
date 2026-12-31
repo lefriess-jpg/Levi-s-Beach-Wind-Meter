@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Levi's Beach Wind Meter v2.3</title>
+<title>Levi's Beach Wind Meter v2.4</title>
 <style>
 body{font-family:sans-serif;background:#0f172a;color:#f8fafc;margin:0;padding:12px}
 h1{font-size:1.2rem;margin:0 0 6px;color:#38bdf8;display:flex;align-items:center;gap:8px}
@@ -29,8 +29,8 @@ canvas{width:100%;height:205px;display:block}
 </style>
 </head>
 <body>
-<h1>Levi's Beach Wind Meter <span class="ver">v2.3</span></h1>
-<div class="sub" id="statusLine">Loading v2.3...</div>
+<h1>Levi's Beach Wind Meter <span class="ver">v2.4</span></h1>
+<div class="sub" id="statusLine">Loading v2.4...</div>
 <div class="row">
   <button id="btnConnect" class="admin" onclick="toggleBLE()">1. Connect TE-WEM-01</button>
   <button id="btnDownload" onclick="saveCSV()" disabled>2. Save CSV</button>
@@ -55,9 +55,9 @@ canvas{width:100%;height:205px;display:block}
   <canvas id="c"></canvas>
   <div class="leg"><span style="color:#38bdf8">-- 1m Avg</span><span style="color:#4ade80">-- 10m Avg</span><span style="color:#f97316">-- 1m Gust</span></div>
 </div>
-<div id="log">Waiting for script (v2.3)...</div>
+<div id="log">Waiting for script (v2.4)...</div>
 <script>
-const APP_VER='v2.3';
+const APP_VER='v2.4';
 const DB=['https://','levi-s-beach-wind-meter-default-rtdb','.firebaseio.com'].join('');
 const KTS=1.94384,DEF='0.0442',isAdmin=new URLSearchParams(location.search).get('admin')==='1';
 const DIRS=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
@@ -67,8 +67,8 @@ function fmtHM(iso){const d=new Date(iso);return isNaN(d)?'':d.toTimeString().sl
 if(!isAdmin)document.querySelectorAll('.admin').forEach(e=>e.classList.add('hide'));
 let rows=JSON.parse(localStorage.getItem('kw_1m')||'[]'),maxG=0,devRef=null,stopped=false,timer=null,lastLive=0,lastDir=null,lastPush=0;
 let bSum=0,bCnt=0,bGust=0,bSin=0,bCos=0,bStart=Date.now(),sSin=null,sCos=null;
-let magCal=JSON.parse(localStorage.getItem('kw_mag')||'{"cx":0,"cy":0,"off":287}');
-if(!magCal.off)magCal.off=287;
+let magCal=JSON.parse(localStorage.getItem('kw_mag')||'{"cx":0,"cy":0,"rx":1,"ry":1,"off":0}');
+if(!magCal.rx)magCal.rx=1;if(!magCal.ry)magCal.ry=1;
 let calMode=false,minX=9999,maxX=-9999,minY=9999,maxY=-9999;
 const calIn=document.getElementById('calFactor'),sCal=localStorage.getItem('kw_cal');
 calIn.value=(sCal&&sCal!=='0.0625'&&sCal!=='0.0367')?sCal:DEF;localStorage.setItem('kw_cal',calIn.value);
@@ -83,14 +83,16 @@ function toggleMagCal(){
   if(!calMode){
     calMode=true;minX=9999;maxX=-9999;minY=9999;maxY=-9999;
     b.textContent='Finish';b.classList.add('calibrating');
-    msg('Spin meter 360° flat, then tap Finish!');
+    msg('Spin meter 360° flat while blowing gently, then tap Finish!');
   }else{
     calMode=false;b.textContent='Spin Cal';b.classList.remove('calibrating');
-    if(maxX>minX&&maxY>minY){
+    if(maxX-minX>20&&maxY-minY>20){
       magCal.cx=Math.round((minX+maxX)/2);magCal.cy=Math.round((minY+maxY)/2);
+      magCal.rx=Math.max(1,Math.round((maxX-minX)/2));magCal.ry=Math.max(1,Math.round((maxY-minY)/2));
+      sSin=null;sCos=null;
       localStorage.setItem('kw_mag',JSON.stringify(magCal));
-      msg('Centered! cx:'+magCal.cx+' cy:'+magCal.cy);
-    }else{msg('Not enough rotation.');}
+      msg('Calibrated! rx:'+magCal.rx+' ry:'+magCal.ry+' — Now point North & tap Set North.');
+    }else{msg('Spin wider/slower and try again.');}
   }
 }
 function setNorth(){
@@ -98,7 +100,7 @@ function setNorth(){
   magCal.off=Math.round(((magCal.off-lastDir)%360+360)%360);
   sSin=null;sCos=null;
   localStorage.setItem('kw_mag',JSON.stringify(magCal));
-  msg('Aligned North! Offset: '+magCal.off+'°');
+  msg('North set! Offset: '+magCal.off+'°');
 }
 function msg(t){const e=document.getElementById('log');e.innerHTML=new Date().toLocaleTimeString()+': '+t+'<br>'+e.innerHTML;}
 function pushCloud(v,d){fetch(DB+'/wind.json',{method:'PUT',body:JSON.stringify({live:+v.toFixed(1),dir:d,updated:new Date().toISOString(),rows:rows})}).catch(()=>{});}
@@ -162,7 +164,7 @@ function onPkt(e){
   if(calMode){
     if(mx<minX)minX=mx;if(mx>maxX)maxX=mx;if(my<minY)minY=my;if(my>maxY)maxY=my;
   }
-  const x=mx-magCal.cx,y=my-magCal.cy;
+  const x=(mx-magCal.cx)/(magCal.rx||1),y=(my-magCal.cy)/(magCal.ry||1);
   if(x!==0||y!==0){
     const rawRad=((Math.atan2(y,x)*180/Math.PI)+(magCal.off||0))*Math.PI/180;
     sSin=sSin===null?Math.sin(rawRad):(0.8*sSin+0.2*Math.sin(rawRad));
