@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Levi's Beach Wind Meter v3.9</title>
+<title>Levi's Beach Wind Meter v4.1</title>
 <style>
 body{font-family:sans-serif;background:#0f172a;color:#f8fafc;margin:0;padding:12px}
 h1{font-size:1.2rem;margin:0 0 6px;color:#38bdf8;display:flex;align-items:center;gap:8px}
@@ -15,6 +15,7 @@ button{padding:10px 12px;border:0;border-radius:8px;font-weight:700;font-size:.9
 #btnDownload{background:#16a34a}#btnClear{background:#dc2626}
 .sm{padding:6px 8px;font-size:.73rem;background:#7c3aed}
 #btn4Pt.calibrating{background:#ea580c}
+#btnSpan{background:#334155;padding:3px 8px;font-size:.72rem;border-radius:5px}
 button:disabled{opacity:.4}
 .cal{display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap;margin-bottom:10px;font-size:.8rem;background:#1e293b;padding:8px;border-radius:8px}
 .cal input{width:56px;padding:4px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#fff;font-weight:700}
@@ -22,15 +23,15 @@ button:disabled{opacity:.4}
 .card{background:#1e293b;padding:8px 2px;border-radius:8px;text-align:center;overflow:hidden}
 .lbl{font-size:.6rem;color:#94a3b8}.val{font-size:1.25rem;font-weight:700;margin-top:4px;line-height:1.15;font-variant-numeric:tabular-nums}
 .box{background:#1e293b;padding:8px;border-radius:8px;margin-bottom:10px}
-canvas{width:100%;height:225px;display:block}
-.leg{display:flex;gap:12px;justify-content:center;font-size:.75rem;margin-top:6px}
+canvas{width:100%;height:225px;display:block;touch-action:none;cursor:grab}
+.leg{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;font-size:.75rem;margin-top:6px}
 #log{background:#020617;border:1px solid #334155;padding:8px;border-radius:8px;font:12px monospace;color:#94a3b8;height:95px;overflow-y:auto}
 .hide{display:none!important}
 </style>
 </head>
 <body>
-<h1>Levi's Beach Wind Meter <span class="ver">v3.9</span></h1>
-<div class="sub" id="statusLine">Loading v3.9...</div>
+<h1>Levi's Beach Wind Meter <span class="ver">v4.1</span></h1>
+<div class="sub" id="statusLine">Loading v4.1...</div>
 <div class="row">
   <button id="btnConnect" class="admin" onclick="toggleBLE()">1. Connect TE-WEM-01</button>
   <button id="btnDownload" onclick="saveCSV()" disabled>2. Save CSV</button>
@@ -53,11 +54,18 @@ canvas{width:100%;height:225px;display:block}
 </div>
 <div class="box">
   <canvas id="c"></canvas>
-  <div class="leg"><span style="color:#38bdf8">-- 1m Avg</span><span style="color:#4ade80">-- 10m Avg</span><span style="color:#f97316">-- 1m Gust</span><span style="color:#cbd5e1">↓ 1m Dir</span></div>
+  <div class="leg">
+    <span style="color:#38bdf8">-- 1m Avg</span>
+    <span style="color:#4ade80">-- 10m Avg</span>
+    <span style="color:#f97316">-- 1m Gust</span>
+    <span style="color:#cbd5e1">↓ 1m Dir</span>
+    <button id="btnSpan" onclick="toggleSpan()">View: 1H</button>
+  </div>
 </div>
-<div id="log">Waiting for script (v3.9)...</div>
+<div id="log">Waiting for script (v4.1)...</div>
 <script>
-const APP_VER='v3.9',MIN_SPD=0.2;
+const APP_VER='v4.1',MIN_SPD=0.2,MAX_MINS=240;
+let winMins=60;
 const DB=['https://','levi-s-beach-wind-meter-default-rtdb','.firebaseio.com'].join('');
 const KTS=1.94384,DEF='0.0442',isAdmin=new URLSearchParams(location.search).get('admin')==='1';
 const DIRS=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
@@ -65,7 +73,8 @@ function dirCard(d){if(d===null||d===undefined||isNaN(d))return'--';const deg=Ma
 function fmtHM(iso){const d=new Date(iso);return isNaN(d)?'':d.toTimeString().slice(0,5);}
 if(!isAdmin)document.querySelectorAll('.admin').forEach(e=>e.classList.add('hide'));
 let rows=JSON.parse(localStorage.getItem('kw_1m')||'[]'),maxG=0,devRef=null,stopped=false,timer=null,lastLive=0,lastDir=null,lastPush=0;
-let bSum=0,bCnt=0,bGust=0,bSin=0,bCos=0,bDirCnt=0,bStart=Date.now(),sSin=null,sCos=null,lastPkt=null;
+let bSum=0,bCnt=0,bGust=0,bSin=0,bCos=0,bDirCnt=0,sSin=null,sCos=null,lastPkt=null;
+let panOff=0,dragX=null,dragStartOff=0;
 let magCal={idxA:8,idxB:10,cx:0,cy:0,m00:1,m01:0,m10:0,m11:1};
 try{
   const savedM=JSON.parse(localStorage.getItem('kw_mag'));
@@ -75,6 +84,11 @@ let calStep=0,calSamples=[];
 const calIn=document.getElementById('calFactor'),sCal=localStorage.getItem('kw_cal');
 calIn.value=(sCal&&sCal!=='0.0625'&&sCal!=='0.0367')?sCal:DEF;localStorage.setItem('kw_cal',calIn.value);
 function saveCal(){localStorage.setItem('kw_cal',calIn.value);msg('Scale: '+calIn.value);}
+function toggleSpan(){
+  winMins=winMins===60?240:60;panOff=0;
+  document.getElementById('btnSpan').textContent=winMins===60?'View: 1H':'View: 4H';
+  draw();
+}
 function autoCal(){
   const cur=lastLive||parseFloat(prompt('Enter our app reading (kts):'));if(!cur||cur<=0)return;
   const real=parseFloat(prompt('Our app: '+cur.toFixed(1)+' kts.\nEnter WindMeter app reading (kts):'));if(!real||real<=0)return;
@@ -131,16 +145,39 @@ function step4Pt(){
   }
 }
 function msg(t){const e=document.getElementById('log');e.innerHTML=new Date().toLocaleTimeString()+': '+t+'<br>'+e.innerHTML;}
-function pushCloud(v,d){fetch(DB+'/wind.json',{method:'PUT',body:JSON.stringify({live:+v.toFixed(1),dir:d,updated:new Date().toISOString(),rows:rows})}).catch(()=>{});}
+function pushCloud(v,d){fetch(DB+'/wind.json',{method:'PUT',body:JSON.stringify({live:v===null?null:+v.toFixed(1),dir:d,updated:new Date().toISOString(),rows:rows})}).catch(()=>{});}
 async function pullCloud(){
   try{
     const res=await fetch(DB+'/wind.json'),d=await res.json();if(!d)return;
     rows=d.rows||[];maxG=0;
-    if(d.live!==undefined)document.getElementById('vLive').textContent=Number(d.live).toFixed(1);
+    document.getElementById('vLive').textContent=(d.live!==undefined&&d.live!==null)?Number(d.live).toFixed(1):'--';
     document.getElementById('vDir').textContent=(d.dir!==undefined&&d.dir!==null)?dirCard(d.dir):'--';
     if(d.updated)document.getElementById('statusLine').textContent='Live Feed ('+APP_VER+') • Updated '+new Date(d.updated).toLocaleTimeString();
     refresh();
   }catch(e){}
+}
+function trimRows(){
+  const cutoff=Date.now()-MAX_MINS*60000;
+  while(rows.length>0&&new Date(rows[0].iso).getTime()<cutoff)rows.shift();
+}
+function buildTimeline(){
+  const now=Math.floor(Date.now()/60000)*60000;
+  const earliest=now-(MAX_MINS-1)*60000;
+  let map=new Map(),firstT=now-(winMins-1)*60000;
+  for(const r of rows){
+    const t=Math.floor(new Date(r.iso).getTime()/60000)*60000;
+    if(isFinite(t)&&t>=earliest){map.set(t,r);if(t<firstT)firstT=t;}
+  }
+  const endT=Math.max(now,firstT+(winMins-1)*60000);
+  let full=[];
+  for(let t=firstT;t<=endT;t+=60000){
+    full.push(map.get(t)||{iso:new Date(t).toISOString(),s:null,g:null,a10:null,dir:null});
+  }
+  const maxOff=Math.max(0,full.length-winMins);
+  if(panOff>maxOff)panOff=maxOff;
+  if(panOff<0)panOff=0;
+  const startIdx=Math.max(0,full.length-winMins-panOff);
+  return {slice:full.slice(startIdx,startIdx+winMins),total:full.length,maxOff};
 }
 function drawArrow(cx,x,y,deg){
   if(deg===null||deg===undefined||isNaN(deg))return;
@@ -154,52 +191,67 @@ function draw(){
   const cv=document.getElementById('c'),cx=cv.getContext('2d'),dpr=window.devicePixelRatio||1,r=cv.getBoundingClientRect();
   cv.width=r.width*dpr;cv.height=r.height*dpr;cx.scale(dpr,dpr);
   const w=r.width,h=r.height;cx.clearRect(0,0,w,h);
-  const pL=26,pR=14,pT=28,pB=22,pw=w-pL-pR,ph=h-pT-pB;let topY=25;
-  for(let i=0;i<rows.length;i++)if(rows[i].g>topY)topY=Math.ceil((rows[i].g+5)/5)*5;
+  const pL=26,pR=14,pT=28,pB=22,pw=w-pL-pR,ph=h-pT-pB;
+  const tl=buildTimeline(),vis=tl.slice;
+  let topY=25;
+  for(const d of vis)if(d.g!==null&&d.g>topY)topY=Math.ceil((d.g+5)/5)*5;
   cx.strokeStyle='#475569';cx.fillStyle='#94a3b8';cx.font='10px sans-serif';cx.lineWidth=1;
   for(let i=0;i<=5;i++){const y=pT+ph-(i/5)*ph;cx.beginPath();cx.moveTo(pL,y);cx.lineTo(w-pR,y);cx.stroke();cx.fillText(Math.round((topY/5)*i),3,y+3);}
-  if(rows.length===1){
-    cx.fillText(fmtHM(rows[0].iso),pL,h-5);
-    if(rows[0].dir!==null&&rows[0].dir!==undefined){cx.fillStyle='#cbd5e1';cx.fillText(dirCard(rows[0].dir),pL,11);drawArrow(cx,pL+8,20,rows[0].dir);}
-    return;
-  }
-  if(rows.length<2)return;
-  const gx=i=>pL+(i/(rows.length-1))*pw,gy=v=>pT+ph-(v/topY)*ph;
-  const ticks=Math.min(6,rows.length);
+  if(vis.length<2)return;
+  const gx=i=>pL+(i/(vis.length-1))*pw,gy=v=>pT+ph-(v/topY)*ph;
+  const ticks=6;
   for(let t=0;t<ticks;t++){
-    const idx=Math.round(t*(rows.length-1)/(ticks-1)),x=gx(idx),lbl=fmtHM(rows[idx].iso);
+    const idx=Math.round(t*(vis.length-1)/(ticks-1)),x=gx(idx),lbl=fmtHM(vis[idx].iso);
     cx.strokeStyle='#334155';cx.beginPath();cx.moveTo(x,pT);cx.lineTo(x,pT+ph);cx.stroke();
     cx.fillStyle='#94a3b8';const tw=cx.measureText(lbl).width;
     const tx=t===0?x:(t===ticks-1?x-tw:x-tw/2);
     cx.fillText(lbl,Math.max(pL,Math.min(w-pR-tw,tx)),h-5);
-    const dVal=rows[idx].dir;
-    if(dVal!==null&&dVal!==undefined&&!isNaN(dVal)){
+    const dVal=vis[idx].dir;
+    if(dVal!==null&&dVal!==undefined&&!isNaN(dVal)&&vis[idx].s>0){
       const dl=dirCard(dVal),dw=cx.measureText(dl).width;
       const dx=Math.max(pL,Math.min(w-pR-dw,x-dw/2));
       cx.fillStyle='#cbd5e1';cx.fillText(dl,dx,10);drawArrow(cx,dx+dw/2,19,dVal);
     }
   }
-  const ln=(k,c,lw)=>{cx.strokeStyle=c;cx.lineWidth=lw;cx.beginPath();rows.forEach((d,i)=>i?cx.lineTo(gx(i),gy(d[k])):cx.moveTo(gx(i),gy(d[k])));cx.stroke();};
+  const ln=(k,c,lw)=>{
+    cx.strokeStyle=c;cx.lineWidth=lw;cx.beginPath();let pen=false;
+    vis.forEach((d,i)=>{
+      const v=d[k];
+      if(v!==null&&v!==undefined&&v>0){pen?cx.lineTo(gx(i),gy(v)):cx.moveTo(gx(i),gy(v));pen=true;}
+      else{pen=false;}
+    });
+    cx.stroke();
+  };
   ln('g','#f97316',1.3);ln('s','#38bdf8',1.8);ln('a10','#4ade80',2.4);
+  if(panOff>0){cx.fillStyle='#fb923c';cx.font='bold 10px sans-serif';cx.fillText('◀ History (-'+panOff+'m)',pL+4,pT+12);}
 }
 function refresh(){
-  document.getElementById('vCount').textContent=rows.length;document.getElementById('btnDownload').disabled=rows.length===0;
-  if(rows.length>0){
-    const last=rows[rows.length-1];document.getElementById('vAvg10').textContent=last.a10.toFixed(1);
-    for(let i=0;i<rows.length;i++)if(rows[i].g>maxG)maxG=rows[i].g;
-    document.getElementById('vGust').textContent=maxG.toFixed(1);
-  }
+  trimRows();
+  const recCnt=rows.filter(r=>r.s!==null&&r.s>0).length;
+  document.getElementById('vCount').textContent=recCnt;document.getElementById('btnDownload').disabled=rows.length===0;
+  let lastValid=null;
+  for(let i=rows.length-1;i>=0;i--)if(rows[i].a10!==null&&rows[i].s>0){lastValid=rows[i];break;}
+  document.getElementById('vAvg10').textContent=lastValid?lastValid.a10.toFixed(1):'--';
+  maxG=0;for(const r of rows)if(r.g!==null&&r.g>maxG)maxG=r.g;
+  document.getElementById('vGust').textContent=maxG>0?maxG.toFixed(1):'--';
   draw();
 }
 function commitMin(){
-  if(bCnt===0)return;
-  const a1=+(bSum/bCnt).toFixed(1),g1=+Math.max(a1,bGust).toFixed(1),rec=rows.slice(-9);
-  let s10=a1;for(let i=0;i<rec.length;i++)s10+=rec[i].s;
-  const a10=+(s10/(rec.length+1)).toFixed(1);
-  const avgDir=bDirCnt>0?Math.round(((Math.atan2(bSin,bCos)*180/Math.PI)+360)%360):null;
-  rows.push({iso:new Date().toISOString(),s:a1,g:g1,a10:a10,dir:avgDir});localStorage.setItem('kw_1m',JSON.stringify(rows));
+  const iso=new Date(Math.floor((Date.now()-1000)/60000)*60000).toISOString();
+  if(bCnt===0){
+    rows.push({iso,s:null,g:null,a10:null,dir:null});
+    trimRows();localStorage.setItem('kw_1m',JSON.stringify(rows));
+    refresh();if(isAdmin)pushCloud(null,null);
+    return;
+  }
+  const a1=+(bSum/bCnt).toFixed(1),g1=+Math.max(a1,bGust).toFixed(1);
+  const rec=rows.slice(-9).filter(r=>r.s!==null&&r.s>0);
+  let s10=a1;for(const r of rec)s10+=r.s;
+  const a10=a1>0?+(s10/(rec.length+1)).toFixed(1):null;
+  const avgDir=(a1>0&&bDirCnt>0)?Math.round(((Math.atan2(bSin,bCos)*180/Math.PI)+360)%360):null;
+  rows.push({iso,s:a1,g:g1,a10,dir:avgDir});trimRows();localStorage.setItem('kw_1m',JSON.stringify(rows));
   msg('1m -> Avg:'+a1+' Gust:'+g1+' Dir:'+dirCard(avgDir));
-  bSum=0;bCnt=0;bGust=0;bSin=0;bCos=0;bDirCnt=0;bStart=Date.now();refresh();if(isAdmin)pushCloud(lastLive,lastDir);
+  bSum=0;bCnt=0;bGust=0;bSin=0;bCos=0;bDirCnt=0;refresh();if(isAdmin)pushCloud(lastLive,lastDir);
 }
 function onPkt(e){
   const dv=e.target.value,m=parseFloat(calIn.value)||0.0442;
@@ -224,7 +276,6 @@ function onPkt(e){
   if(s>=0&&s<120){
     lastLive=s;document.getElementById('vLive').textContent=s.toFixed(1);bSum+=s;bCnt++;if(s>bGust)bGust=s;
     if(isAdmin&&Date.now()-lastPush>=5000){lastPush=Date.now();pushCloud(s,lastDir);}
-    if(Date.now()-bStart>=60000)commitMin();
   }
 }
 function setBtn(on){const b=document.getElementById('btnConnect');b.textContent=on?'Stop Recording':'1. Connect TE-WEM-01';on?b.classList.add('active'):b.classList.remove('active');}
@@ -233,11 +284,11 @@ async function subDev(dev){
   if('wakeLock' in navigator)navigator.wakeLock.request('screen').catch(()=>{});
   let n=0;
   for(const sv of await srv.getPrimaryServices())for(const ch of await sv.getCharacteristics())if(ch.properties.notify||ch.properties.indicate){ch.removeEventListener('characteristicvaluechanged',onPkt);await ch.startNotifications();ch.addEventListener('characteristicvaluechanged',onPkt);n++;}
-  bStart=Date.now();setBtn(true);msg(n?'Recording '+APP_VER+'!':'No stream.');
+  setBtn(true);msg(n?'Recording '+APP_VER+'!':'No stream.');
 }
-function onDisc(){setBtn(false);lastDir=null;document.getElementById('vDir').textContent='--';if(stopped)return;msg('Reconnecting in 3s...');clearTimeout(timer);timer=setTimeout(async()=>{if(!stopped&&devRef){try{await subDev(devRef);}catch(e){onDisc();}}},3000);}
+function onDisc(){setBtn(false);lastDir=null;document.getElementById('vDir').textContent='--';document.getElementById('vLive').textContent='--';if(stopped)return;msg('Reconnecting in 3s...');clearTimeout(timer);timer=setTimeout(async()=>{if(!stopped&&devRef){try{await subDev(devRef);}catch(e){onDisc();}}},3000);}
 async function toggleBLE(){
-  if(devRef&&(devRef.gatt.connected||timer)){stopped=true;clearTimeout(timer);timer=null;commitMin();if(devRef.gatt.connected)devRef.gatt.disconnect();devRef=null;lastDir=null;document.getElementById('vDir').textContent='--';setBtn(false);msg('Stopped.');return;}
+  if(devRef&&(devRef.gatt.connected||timer)){stopped=true;clearTimeout(timer);timer=null;if(devRef.gatt.connected)devRef.gatt.disconnect();devRef=null;lastDir=null;document.getElementById('vDir').textContent='--';document.getElementById('vLive').textContent='--';setBtn(false);msg('Stopped.');return;}
   stopped=false;msg('Searching TE-WEM-01...');
   try{
     if(!navigator.bluetooth)throw new Error('Open in Bluefy on iOS');
@@ -247,17 +298,30 @@ async function toggleBLE(){
 }
 async function saveCSV(){
   const lines=['Timestamp,Avg_1Min_Knots,Gust_1Min_Knots,Avg_10Min_Knots,Direction_Deg'];
-  for(let i=0;i<rows.length;i++)lines.push(rows[i].iso+','+rows[i].s+','+rows[i].g+','+rows[i].a10+','+(rows[i].dir??''));
+  for(const r of rows)lines.push(r.iso+','+(r.s??'')+','+(r.g??'')+','+(r.a10??'')+','+(r.dir??''));
   const csv=lines.join('\n'),fn='KiteWind_1min_'+new Date().toISOString().slice(0,10)+'.csv';
   try{const f=new File([csv],fn,{type:'text/csv'});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:fn});msg('Saved!');return;}}catch(e){}
   const a=document.createElement('a');a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(csv);a.download=fn;document.body.appendChild(a);a.click();document.body.removeChild(a);msg('Downloaded!');
 }
 function resetLog(){
-  if(!confirm('Clear data?'))return;rows.length=0;maxG=0;bSum=0;bCnt=0;bGust=0;bSin=0;bCos=0;bDirCnt=0;sSin=null;sCos=null;localStorage.removeItem('kw_1m');
+  if(!confirm('Clear data?'))return;rows.length=0;maxG=0;bSum=0;bCnt=0;bGust=0;bSin=0;bCos=0;bDirCnt=0;sSin=null;sCos=null;panOff=0;localStorage.removeItem('kw_1m');
   document.getElementById('vLive').textContent='--';document.getElementById('vDir').textContent='--';document.getElementById('vAvg10').textContent='--';document.getElementById('vGust').textContent='--';
-  if(isAdmin)pushCloud(0,null);refresh();msg('Cleared');
+  if(isAdmin)pushCloud(null,null);refresh();msg('Cleared');
 }
+const cvEl=document.getElementById('c');
+cvEl.addEventListener('pointerdown',e=>{dragX=e.clientX;dragStartOff=panOff;cvEl.setPointerCapture(e.pointerId);});
+cvEl.addEventListener('pointermove',e=>{
+  if(dragX===null)return;
+  const dMins=Math.round((e.clientX-dragX)/4);
+  panOff=Math.max(0,dragStartOff+dMins);draw();
+});
+cvEl.addEventListener('pointerup',()=>{dragX=null;});
 window.onresize=draw;
+let lastTickMin=Math.floor(Date.now()/60000);
+setInterval(()=>{
+  const curMin=Math.floor(Date.now()/60000);
+  if(curMin!==lastTickMin){lastTickMin=curMin;if(isAdmin)commitMin();else draw();}
+},1000);
 if(isAdmin){document.getElementById('statusLine').textContent='Broadcaster Mode ('+APP_VER+')';refresh();msg('Ready '+APP_VER+'! Tap 1. Connect TE-WEM-01.');}else{pullCloud();setInterval(pullCloud,5000);msg('Viewer Mode ('+APP_VER+'): Updating every 5s.');}
 </script>
 </body>
