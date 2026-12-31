@@ -336,6 +336,28 @@ function resetLog(){
   if(isAdmin)pushCloud(null,null);refresh();msg('Cleared');
 }
 const cvEl=document.getElementById('c');
+cvEl.addEventListener('pointerdown',e=>{dragX=e.clientX;dragStartOff=panOff;cvEl.setPointerCapture(e.pointerId);});
+cvEl.addEventListener('pointermove',e=>{
+  if(dragX===null)return;
+  const dMins=Math.round((e.clientX-dragX)/4);
+  panOff=Math.max(0,dragStartOff+dMins);draw();
+});
+cvEl.addEventListener('pointerup',()=>{dragX=null;});
+window.onresize=draw;
+let lastTickMin=Math.floor(Date.now()/60000);
+setInterval(()=>{
+  const curMin=Math.floor(Date.now()/60000);
+  if(curMin!==lastTickMin){lastTickMin=curMin;if(isAdmin)commitMin();else draw();}
+},1000);
+if(isAdmin){
+  document.getElementById('statusLine').textContent='Broadcaster Mode ('+APP_VER+')';
+  refresh();
+  msg('Ready '+APP_VER+'! Tap 1. Connect TE-WEM-01.');
+}else{
+  pullCloud();
+  setInterval(pullCloud,5000);
+  msg('Viewer Mode ('+APP_VER+'): Updating every 5s.');
+}
 </script>
 </body>
 </html>
