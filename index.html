@@ -120,13 +120,17 @@ function commitMin(){
   msg('1m -> Avg:'+a1+' Gust:'+g1+' Dir:'+degTxt(avgDir));
   bSum=0;bCnt=0;bGust=0;bSin=0;bCos=0;bStart=Date.now();refresh();if(isAdmin)pushCloud(lastLive,lastDir);
 }
+const DIR_OFFSET = 0; // Change to 90, 180, or 270 if needed after checking against a compass
+
 function onPkt(e){
   const dv=e.target.value,m=parseFloat(calIn.value)||0.0442;
-  if(dv.byteLength<12)return;
+  if(dv.byteLength<8)return;
   const s=(dv.getUint16(0,true)/100)*KTS*m;
-  const deg=dv.getUint16(10,true);
-  if(deg>=0&&deg<=360){
-    lastDir=Math.round(deg)%360;
+  const mx=dv.getInt16(2,true);
+  const my=dv.getInt16(4,true);
+  if(mx!==0||my!==0){
+    let deg=(Math.atan2(my,mx)*180/Math.PI)+DIR_OFFSET;
+    lastDir=Math.round((deg%360+360)%360);
     document.getElementById('vDir').textContent=degTxt(lastDir);
     const rad=lastDir*Math.PI/180;bSin+=Math.sin(rad);bCos+=Math.cos(rad);
   }
