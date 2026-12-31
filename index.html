@@ -3,10 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Levi's Beach Wind Meter</title>
+<title>Levi's Beach Wind Meter v2.1</title>
 <style>
 body{font-family:sans-serif;background:#0f172a;color:#f8fafc;margin:0;padding:12px}
-h1{font-size:1.2rem;margin:0 0 6px;color:#38bdf8}
+h1{font-size:1.2rem;margin:0 0 6px;color:#38bdf8;display:flex;align-items:center;gap:8px}
+.ver{background:#334155;color:#e2e8f0;font-size:.7rem;padding:2px 6px;border-radius:4px}
 .sub{font-size:.8rem;color:#94a3b8;margin-bottom:10px}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 button{padding:10px 12px;border:0;border-radius:8px;font-weight:700;font-size:.9rem;color:#fff}
@@ -26,8 +27,8 @@ canvas{width:100%;height:205px;display:block}
 </style>
 </head>
 <body>
-<h1>Levi's Beach Wind Meter (Kts)</h1>
-<div class="sub" id="statusLine">Loading...</div>
+<h1>Levi's Beach Wind Meter <span class="ver">v2.1</span></h1>
+<div class="sub" id="statusLine">Loading v2.1...</div>
 <div class="row">
   <button id="btnConnect" class="admin" onclick="toggleBLE()">1. Connect TE-WEM-01</button>
   <button id="btnDownload" onclick="saveCSV()" disabled>2. Save CSV</button>
@@ -39,23 +40,26 @@ canvas{width:100%;height:205px;display:block}
 </div>
 <div class="grid">
   <div class="card"><div class="lbl">LIVE</div><div class="val" id="vLive">--</div></div>
+  <div class="card"><div class="lbl">DIR</div><div class="val" id="vDir" style="color:#38bdf8">--</div></div>
   <div class="card"><div class="lbl">10M AVG</div><div class="val" id="vAvg10" style="color:#4ade80">--</div></div>
   <div class="card"><div class="lbl">MAX GUST</div><div class="val" id="vGust" style="color:#fb923c">--</div></div>
-  <div class="card"><div class="lbl">LAST LULL</div><div class="val" id="vLull" style="color:#94a3b8">--</div></div>
   <div class="card"><div class="lbl">MINUTES</div><div class="val" id="vCount">0</div></div>
 </div>
 <div class="box">
   <canvas id="c"></canvas>
   <div class="leg"><span style="color:#38bdf8">-- 1m Avg</span><span style="color:#4ade80">-- 10m Avg</span><span style="color:#f97316">-- 1m Gust</span></div>
 </div>
-<div id="log">Waiting for script...</div>
+<div id="log">Waiting for script (v2.1)...</div>
 <script>
+const APP_VER='v2.1';
 const DB=['https://','levi-s-beach-wind-meter-default-rtdb','.firebaseio.com'].join('');
-const KTS=1.94384,DEF='0.0442',isAdmin=new URLSearchParams(location.search).get('admin')==='1';
+const KTS=1.94384,DEF='0.0442',DIR_OFFSET=0,isAdmin=new URLSearchParams(location.search).get('admin')==='1';
+const DIRS=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+function degTxt(d){return(d===null||d===undefined||isNaN(d))?'--':DIRS[Math.round(((d%360)+360)%360/22.5)%16]+' '+Math.round(((d%360)+360)%360)+'°';}
 function fmtHM(iso){const d=new Date(iso);return isNaN(d)?'':d.toTimeString().slice(0,5);}
 if(!isAdmin)document.querySelectorAll('.admin').forEach(e=>e.classList.add('hide'));
-let rows=JSON.parse(localStorage.getItem('kw_1m')||'[]'),maxG=0,devRef=null,stopped=false,timer=null,lastLive=0,lastPush=0;
-let bSum=0,bCnt=0,bGust=0,bLull=999,bStart=Date.now();
+let rows=JSON.parse(localStorage.getItem('kw_1m')||'[]'),maxG=0,devRef=null,stopped=false,timer=null,lastLive=0,lastDir=null,lastPush=0,lastHex=0;
+let bSum=0,bCnt=0,bGust=0,bSin=0,bCos=0,bStart=Date.now();
 const calIn=document.getElementById('calFactor'),sCal=localStorage.getItem('kw_cal');
 calIn.value=(sCal&&sCal!=='0.0625'&&sCal!=='0.0367')?sCal:DEF;localStorage.setItem('kw_cal',calIn.value);
 function saveCal(){localStorage.setItem('kw_cal',calIn.value);msg('Scale: '+calIn.value);}
@@ -65,13 +69,14 @@ function autoCal(){
   calIn.value=+((parseFloat(calIn.value)||0.0442)*(real/cur)).toFixed(4);saveCal();
 }
 function msg(t){const e=document.getElementById('log');e.innerHTML=new Date().toLocaleTimeString()+': '+t+'<br>'+e.innerHTML;}
-function pushCloud(v){fetch(DB+'/wind.json',{method:'PUT',body:JSON.stringify({live:+v.toFixed(1),updated:new Date().toISOString(),rows:rows})}).catch(()=>{});}
+function pushCloud(v,d){fetch(DB+'/wind.json',{method:'PUT',body:JSON.stringify({live:+v.toFixed(1),dir:d,updated:new Date().toISOString(),rows:rows})}).catch(()=>{});}
 async function pullCloud(){
   try{
     const res=await fetch(DB+'/wind.json'),d=await res.json();if(!d)return;
     rows=d.rows||[];maxG=0;
     if(d.live!==undefined)document.getElementById('vLive').textContent=Number(d.live).toFixed(1);
-    if(d.updated)document.getElementById('statusLine').textContent='Live Feed • Updated '+new Date(d.updated).toLocaleTimeString();
+    if(d.dir!==undefined&&d.dir!==null)document.getElementById('vDir').textContent=degTxt(d.dir);
+    if(d.updated)document.getElementById('statusLine').textContent='Live Feed ('+APP_VER+') • Updated '+new Date(d.updated).toLocaleTimeString();
     refresh();
   }catch(e){}
 }
@@ -101,7 +106,7 @@ function refresh(){
   if(rows.length>0){
     const last=rows[rows.length-1];
     document.getElementById('vAvg10').textContent=last.a10.toFixed(1);
-    if(last.l!==undefined)document.getElementById('vLull').textContent=last.l.toFixed(1);
+    if(!isAdmin&&last.dir!==undefined&&last.dir!==null)document.getElementById('vDir').textContent=degTxt(last.dir);
     for(let i=0;i<rows.length;i++)if(rows[i].g>maxG)maxG=rows[i].g;
     document.getElementById('vGust').textContent=maxG.toFixed(1);
   }
@@ -109,21 +114,32 @@ function refresh(){
 }
 function commitMin(){
   if(bCnt===0)return;
-  const a1=+(bSum/bCnt).toFixed(1),g1=+Math.max(a1,bGust).toFixed(1),l1=+Math.min(a1,bLull).toFixed(1),rec=rows.slice(-9);
+  const a1=+(bSum/bCnt).toFixed(1),g1=+Math.max(a1,bGust).toFixed(1),rec=rows.slice(-9);
   let s10=a1;for(let i=0;i<rec.length;i++)s10+=rec[i].s;
   const a10=+(s10/(rec.length+1)).toFixed(1);
-  rows.push({iso:new Date().toISOString(),s:a1,g:g1,l:l1,a10:a10});localStorage.setItem('kw_1m',JSON.stringify(rows));
-  msg('1m -> Avg:'+a1+' Gust:'+g1+' Lull:'+l1+' 10m:'+a10);
-  bSum=0;bCnt=0;bGust=0;bLull=999;bStart=Date.now();refresh();if(isAdmin)pushCloud(lastLive);
+  const avgDir=(bSin!==0||bCos!==0)?Math.round(((Math.atan2(bSin,bCos)*180/Math.PI)+360)%360):lastDir;
+  rows.push({iso:new Date().toISOString(),s:a1,g:g1,a10:a10,dir:avgDir});localStorage.setItem('kw_1m',JSON.stringify(rows));
+  msg('1m -> Avg:'+a1+' Gust:'+g1+' Dir:'+degTxt(avgDir));
+  bSum=0;bCnt=0;bGust=0;bSin=0;bCos=0;bStart=Date.now();refresh();if(isAdmin)pushCloud(lastLive,lastDir);
 }
 function onPkt(e){
   const dv=e.target.value,m=parseFloat(calIn.value)||0.0442;
-  if(dv.byteLength<2)return;
+  if(dv.byteLength<8)return;
   const s=(dv.getUint16(0,true)/100)*KTS*m;
+  const mx=dv.getInt16(2,true),my=dv.getInt16(4,true);
+  if(mx!==0||my!==0){
+    let deg=(Math.atan2(my,mx)*180/Math.PI)+DIR_OFFSET;
+    lastDir=Math.round((deg%360+360)%360);
+    document.getElementById('vDir').textContent=degTxt(lastDir);
+    const rad=lastDir*Math.PI/180;bSin+=Math.sin(rad);bCos+=Math.cos(rad);
+  }
+  if(Date.now()-lastHex>=2500){
+    lastHex=Date.now();
+    msg(APP_VER+' | Spd:'+s.toFixed(1)+' mx:'+mx+' my:'+my+' b8:'+dv.getUint16(8,true)+' b10:'+(dv.byteLength>=12?dv.getUint16(10,true):'-'));
+  }
   if(s>=0&&s<120){
-    lastLive=s;document.getElementById('vLive').textContent=s.toFixed(1);
-    bSum+=s;bCnt++;if(s>bGust)bGust=s;if(s<bLull)bLull=s;
-    if(isAdmin&&Date.now()-lastPush>=5000){lastPush=Date.now();pushCloud(s);}
+    lastLive=s;document.getElementById('vLive').textContent=s.toFixed(1);bSum+=s;bCnt++;if(s>bGust)bGust=s;
+    if(isAdmin&&Date.now()-lastPush>=5000){lastPush=Date.now();pushCloud(s,lastDir);}
     if(Date.now()-bStart>=60000)commitMin();
   }
 }
@@ -133,7 +149,7 @@ async function subDev(dev){
   if('wakeLock' in navigator)navigator.wakeLock.request('screen').catch(()=>{});
   let n=0;
   for(const sv of await srv.getPrimaryServices())for(const ch of await sv.getCharacteristics())if(ch.properties.notify||ch.properties.indicate){ch.removeEventListener('characteristicvaluechanged',onPkt);await ch.startNotifications();ch.addEventListener('characteristicvaluechanged',onPkt);n++;}
-  bStart=Date.now();setBtn(true);msg(n?'Broadcasting live!':'No stream.');
+  bStart=Date.now();setBtn(true);msg(n?'Recording '+APP_VER+' (Dir Test)!':'No stream.');
 }
 function onDisc(){setBtn(false);if(stopped)return;msg('Reconnecting in 3s...');clearTimeout(timer);timer=setTimeout(async()=>{if(!stopped&&devRef){try{await subDev(devRef);}catch(e){onDisc();}}},3000);}
 async function toggleBLE(){
@@ -146,19 +162,19 @@ async function toggleBLE(){
   }catch(err){msg('Err: '+err.message);}
 }
 async function saveCSV(){
-  const lines=['Timestamp,Avg_1Min_Knots,Gust_1Min_Knots,Lull_1Min_Knots,Avg_10Min_Knots'];
-  for(let i=0;i<rows.length;i++)lines.push(rows[i].iso+','+rows[i].s+','+rows[i].g+','+(rows[i].l??'')+','+rows[i].a10);
+  const lines=['Timestamp,Avg_1Min_Knots,Gust_1Min_Knots,Avg_10Min_Knots,Direction_Deg'];
+  for(let i=0;i<rows.length;i++)lines.push(rows[i].iso+','+rows[i].s+','+rows[i].g+','+rows[i].a10+','+(rows[i].dir??''));
   const csv=lines.join('\n'),fn='KiteWind_1min_'+new Date().toISOString().slice(0,10)+'.csv';
   try{const f=new File([csv],fn,{type:'text/csv'});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:fn});msg('Saved!');return;}}catch(e){}
   const a=document.createElement('a');a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(csv);a.download=fn;document.body.appendChild(a);a.click();document.body.removeChild(a);msg('Downloaded!');
 }
 function resetLog(){
-  if(!confirm('Clear data?'))return;rows.length=0;maxG=0;bSum=0;bCnt=0;bGust=0;bLull=999;localStorage.removeItem('kw_1m');
-  document.getElementById('vLive').textContent='--';document.getElementById('vLull').textContent='--';document.getElementById('vAvg10').textContent='--';document.getElementById('vGust').textContent='--';
-  if(isAdmin)pushCloud(0);refresh();msg('Cleared');
+  if(!confirm('Clear data?'))return;rows.length=0;maxG=0;bSum=0;bCnt=0;bGust=0;bSin=0;bCos=0;localStorage.removeItem('kw_1m');
+  document.getElementById('vLive').textContent='--';document.getElementById('vDir').textContent='--';document.getElementById('vAvg10').textContent='--';document.getElementById('vGust').textContent='--';
+  if(isAdmin)pushCloud(0,null);refresh();msg('Cleared');
 }
 window.onresize=draw;
-if(isAdmin){document.getElementById('statusLine').textContent='Broadcaster Mode (Your Phone)';refresh();msg('Ready! Tap 1. Connect TE-WEM-01.');}else{pullCloud();setInterval(pullCloud,5000);msg('Viewer Mode: Updating every 5s.');}
+if(isAdmin){document.getElementById('statusLine').textContent='Broadcaster Mode ('+APP_VER+')';refresh();msg('Ready '+APP_VER+'! Tap 1. Connect TE-WEM-01.');}else{pullCloud();setInterval(pullCloud,5000);msg('Viewer Mode ('+APP_VER+'): Updating every 5s.');}
 </script>
 </body>
 </html>
