@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Levi's Beach Wind Meter v4.6</title>
+<title>Levi's Beach Wind Meter v4.7</title>
 <style>
 body{font-family:sans-serif;background:#0f172a;color:#f8fafc;margin:0;padding:12px}
 h1{font-size:1.15rem;margin:0 0 6px;color:#38bdf8;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -32,8 +32,8 @@ canvas{width:100%;height:225px;display:block;touch-action:none;cursor:grab}
 </style>
 </head>
 <body>
-<h1>Levi's Beach Wind Meter <span class="ver">v4.6</span><span class="bat" id="vBat">🔋 --</span></h1>
-<div class="sub" id="statusLine">Loading v4.6...</div>
+<h1>Levi's Beach Wind Meter <span class="ver">v4.7</span><span class="bat" id="vBat">🔋 --</span></h1>
+<div class="sub" id="statusLine">Loading v4.7...</div>
 <div class="row">
   <button id="btnConnect" class="admin" onclick="toggleBLE()">1. Connect TE-WEM-01</button>
   <button id="btnDownload" onclick="saveCSV()" disabled>2. Save CSV</button>
@@ -63,9 +63,10 @@ canvas{width:100%;height:225px;display:block;touch-action:none;cursor:grab}
     <button id="btnSpan" onclick="toggleSpan()">View: 30M</button>
   </div>
 </div>
-<div id="log">Waiting for script (v4.6)...</div>
+<div id="log">Waiting for script (v4.7)...</div>
 <script>
-const APP_VER='v4.6',MIN_SPD=0.2,MAX_MINS=240;
+
+const APP_VER='v4.7',MIN_SPD=0.2,MAX_MINS=240;
 let winMins=30;
 const DB=['https://','levi-s-beach-wind-meter-default-rtdb','.firebaseio.com'].join('');
 const KTS=1.94384,DEF='0.0442',isAdmin=new URLSearchParams(location.search).get('admin')==='1';
@@ -74,7 +75,7 @@ function dirCard(d){if(d===null||d===undefined||isNaN(d))return'--';const deg=Ma
 function fmtHM(iso){const d=new Date(iso);return isNaN(d)?'':d.toTimeString().slice(0,5);}
 if(!isAdmin)document.querySelectorAll('.admin').forEach(e=>e.classList.add('hide'));
 let rows=JSON.parse(localStorage.getItem('kw_1m')||'[]'),maxG=0,devRef=null,stopped=false,timer=null,lastLive=0,lastDir=null,lastBat=null,lastTemp=null,lastPush=0;
-let bSum=0,bCnt=0,bGust=0,bSin=0,bCos=0,bDirCnt=0,sSin=null,sCos=null,lastPkt=null;
+let bSum=0,bCnt=0,bGust=0,bSin=0,bCos=0,bDirCnt=0,sSin=null,sCos=null,lastPkt=null,seenCh={};
 let panOff=0,dragX=null,dragStartOff=0;
 let magCal={idxA:8,idxB:10,cx:0,cy:0,m00:1,m01:0,m10:0,m11:1};
 try{
@@ -85,7 +86,7 @@ let calStep=0,calSamples=[];
 const calIn=document.getElementById('calFactor'),sCal=localStorage.getItem('kw_cal');
 calIn.value=(sCal&&sCal!=='0.0625'&&sCal!=='0.0367')?sCal:DEF;localStorage.setItem('kw_cal',calIn.value);
 function setBat(pct){
-  lastBat=(pct!==null&&pct!==undefined&&isFinite(pct))?Math.round(pct):null;
+  lastBat=(pct!==null&&pct!==undefined&&isFinite(pct)&&pct>=0&&pct<=100)?Math.round(pct):null;
   const el=document.getElementById('vBat');
   el.textContent=lastBat!==null?('🔋 '+lastBat+'%'):'🔋 --';
   if(lastBat!==null&&lastBat<=25)el.classList.add('low');else el.classList.remove('low');
@@ -94,6 +95,11 @@ function setTemp(t){
   if(t===null||t===undefined||!isFinite(t)||t<-45||t>65){lastTemp=null;document.getElementById('vTemp').textContent='--';return;}
   lastTemp=+Number(t).toFixed(1);
   document.getElementById('vTemp').textContent=lastTemp.toFixed(1)+'°';
+}
+function parseRawTemp(raw){
+  if(raw===0||raw===32767||raw===-32768)return null;
+  if(Math.abs(raw)>200)return raw/100;
+  return raw/10;
 }
 function saveCal(){localStorage.setItem('kw_cal',calIn.value);msg('Scale: '+calIn.value);}
 function toggleSpan(){
@@ -117,6 +123,7 @@ function readWords(dv){
   let w=[];for(let i=0;i+1<dv.byteLength;i+=2)w.push(dv.getInt16(i,true));
   return w;
 }
+
 function step4Pt(){
   if(!lastPkt)return alert('Connect meter first.');
   const b=document.getElementById('btn4Pt');
@@ -171,6 +178,7 @@ async function pullCloud(){
     refresh();
   }catch(e){}
 }
+
 function trimRows(){
   const cutoff=Date.now()-MAX_MINS*60000;
   while(rows.length>0&&new Date(rows[0].iso).getTime()<cutoff)rows.shift();
@@ -243,6 +251,7 @@ function draw(){
   ln('g','#f97316',1.3);ln('s','#38bdf8',2.0);
   if(panOff>0){cx.fillStyle='#fb923c';cx.font='bold 10px sans-serif';cx.fillText('◀ History (-'+panOff+'m)',pL+4,pT+12);}
 }
+
 function refresh(){
   trimRows();
   document.getElementById('btnDownload').disabled=rows.length===0;
@@ -270,14 +279,19 @@ function commitMin(){
   msg('1m -> Avg:'+a1+' Gust:'+g1+' Dir:'+dirCard(avgDir)+(lastTemp!==null?' '+lastTemp+'°C':''));
   bSum=0;bCnt=0;bGust=0;bSin=0;bCos=0;bDirCnt=0;refresh();if(isAdmin)pushCloud(lastLive,lastDir);
 }
-function onPkt(e){
-  const dv=e.target.value,m=parseFloat(calIn.value)||0.0442,u=e.target.uuid||'';
+function handleData(uuid,dv){
+  const m=parseFloat(calIn.value)||0.0442,u=(uuid||'').toLowerCase();
+  if(!seenCh[u]){
+    seenCh[u]=true;
+    let hx=[];for(let i=0;i<dv.byteLength;i++)hx.push(dv.getUint8(i).toString(16).padStart(2,'0'));
+    msg('Ch '+u.slice(4,8)+' ('+dv.byteLength+'B): '+hx.join(' '));
+  }
   if(u.includes('2a19')&&dv.byteLength>=1){setBat(dv.getUint8(0));return;}
-  if(u.includes('2a6e')&&dv.byteLength>=2){setTemp(dv.getInt16(0,true)/100);return;}
-  if(dv.byteLength===2){const tv=dv.getInt16(0,true)/100;if(tv>-40&&tv<60)setTemp(tv);return;}
+  if(u.includes('2a6e')&&dv.byteLength>=2){setTemp(parseRawTemp(dv.getInt16(0,true)));return;}
+  if(dv.byteLength===2){const tv=parseRawTemp(dv.getInt16(0,true));if(tv!==null&&tv>-40&&tv<60)setTemp(tv);return;}
   if(dv.byteLength<6)return;
   lastPkt=dv;
-  if(dv.byteLength>=16){const rawT=dv.getInt16(14,true);if(rawT!==0&&rawT>-4500&&rawT<6500)setTemp(rawT/100);}
+  if(dv.byteLength>=16){const tv=parseRawTemp(dv.getInt16(14,true));if(tv!==null&&tv>-40&&tv<60)setTemp(tv);}
   const s=(dv.getUint16(0,true)/100)*KTS*m;
   if(dv.byteLength>magCal.idxB+1){
     const dx=dv.getInt16(magCal.idxA,true)-magCal.cx,dy=dv.getInt16(magCal.idxB,true)-magCal.cy;
@@ -301,14 +315,17 @@ function onPkt(e){
 }
 function setBtn(on){const b=document.getElementById('btnConnect');b.textContent=on?'Stop Recording':'1. Connect TE-WEM-01';on?b.classList.add('active'):b.classList.remove('active');}
 async function subDev(dev){
-  msg('Connecting...');const srv=await dev.gatt.connect();
+  msg('Connecting...');seenCh={};const srv=await dev.gatt.connect();
   if('wakeLock' in navigator)navigator.wakeLock.request('screen').catch(()=>{});
   let n=0;
   for(const sv of await srv.getPrimaryServices()){
     for(const ch of await sv.getCharacteristics()){
-      if(ch.uuid.includes('2a19')&&ch.properties.read){try{const bv=await ch.readValue();setBat(bv.getUint8(0));}catch(e){}}
-      if(ch.uuid.includes('2a6e')&&ch.properties.read){try{const tv=await ch.readValue();setTemp(tv.getInt16(0,true)/100);}catch(e){}}
-      if(ch.properties.notify||ch.properties.indicate){ch.removeEventListener('characteristicvaluechanged',onPkt);await ch.startNotifications();ch.addEventListener('characteristicvaluechanged',onPkt);n++;}
+      const u=ch.uuid;
+      if(ch.properties.read){try{const v=await ch.readValue();handleData(u,v);}catch(e){}}
+      if(ch.properties.notify||ch.properties.indicate){
+        const fn=ev=>handleData(u,ev.target.value);
+        await ch.startNotifications();ch.addEventListener('characteristicvaluechanged',fn);n++;
+      }
     }
   }
   setBtn(true);msg(n?'Recording '+APP_VER+'!':'No stream.');
@@ -361,3 +378,4 @@ if(isAdmin){
 </script>
 </body>
 </html>
+
