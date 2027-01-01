@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Levi's Beach Wind Meter v4.7</title>
+<title>Levi's Beach Wind Meter v4.8</title>
 <style>
 body{font-family:sans-serif;background:#0f172a;color:#f8fafc;margin:0;padding:12px}
 h1{font-size:1.15rem;margin:0 0 6px;color:#38bdf8;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -32,8 +32,8 @@ canvas{width:100%;height:225px;display:block;touch-action:none;cursor:grab}
 </style>
 </head>
 <body>
-<h1>Levi's Beach Wind Meter <span class="ver">v4.7</span><span class="bat" id="vBat">🔋 --</span></h1>
-<div class="sub" id="statusLine">Loading v4.7...</div>
+<h1>Levi's Beach Wind Meter <span class="ver">v4.8</span><span class="bat" id="vBat">🔋 --</span></h1>
+<div class="sub" id="statusLine">Loading v4.8...</div>
 <div class="row">
   <button id="btnConnect" class="admin" onclick="toggleBLE()">1. Connect TE-WEM-01</button>
   <button id="btnDownload" onclick="saveCSV()" disabled>2. Save CSV</button>
@@ -63,10 +63,9 @@ canvas{width:100%;height:225px;display:block;touch-action:none;cursor:grab}
     <button id="btnSpan" onclick="toggleSpan()">View: 30M</button>
   </div>
 </div>
-<div id="log">Waiting for script (v4.7)...</div>
+<div id="log">Waiting for script (v4.8)...</div>
 <script>
-
-const APP_VER='v4.7',MIN_SPD=0.2,MAX_MINS=240;
+const APP_VER='v4.8',MIN_SPD=0.2,MAX_MINS=240;
 let winMins=30;
 const DB=['https://','levi-s-beach-wind-meter-default-rtdb','.firebaseio.com'].join('');
 const KTS=1.94384,DEF='0.0442',isAdmin=new URLSearchParams(location.search).get('admin')==='1';
@@ -75,7 +74,7 @@ function dirCard(d){if(d===null||d===undefined||isNaN(d))return'--';const deg=Ma
 function fmtHM(iso){const d=new Date(iso);return isNaN(d)?'':d.toTimeString().slice(0,5);}
 if(!isAdmin)document.querySelectorAll('.admin').forEach(e=>e.classList.add('hide'));
 let rows=JSON.parse(localStorage.getItem('kw_1m')||'[]'),maxG=0,devRef=null,stopped=false,timer=null,lastLive=0,lastDir=null,lastBat=null,lastTemp=null,lastPush=0;
-let bSum=0,bCnt=0,bGust=0,bSin=0,bCos=0,bDirCnt=0,sSin=null,sCos=null,lastPkt=null,seenCh={};
+let bSum=0,bCnt=0,bGust=0,bSin=0,bCos=0,bDirCnt=0,sSin=null,sCos=null,lastPkt=null;
 let panOff=0,dragX=null,dragStartOff=0;
 let magCal={idxA:8,idxB:10,cx:0,cy:0,m00:1,m01:0,m10:0,m11:1};
 try{
@@ -95,11 +94,6 @@ function setTemp(t){
   if(t===null||t===undefined||!isFinite(t)||t<-45||t>65){lastTemp=null;document.getElementById('vTemp').textContent='--';return;}
   lastTemp=+Number(t).toFixed(1);
   document.getElementById('vTemp').textContent=lastTemp.toFixed(1)+'°';
-}
-function parseRawTemp(raw){
-  if(raw===0||raw===32767||raw===-32768)return null;
-  if(Math.abs(raw)>200)return raw/100;
-  return raw/10;
 }
 function saveCal(){localStorage.setItem('kw_cal',calIn.value);msg('Scale: '+calIn.value);}
 function toggleSpan(){
@@ -123,7 +117,6 @@ function readWords(dv){
   let w=[];for(let i=0;i+1<dv.byteLength;i+=2)w.push(dv.getInt16(i,true));
   return w;
 }
-
 function step4Pt(){
   if(!lastPkt)return alert('Connect meter first.');
   const b=document.getElementById('btn4Pt');
@@ -138,7 +131,7 @@ function step4Pt(){
   else if(calStep===3){calStep=4;b.textContent='Tap at W';msg('4/4: Turn 90° CW to WEST, then tap "Tap at W".');}
   else{
     calStep=0;b.textContent='4-Pt Cal';b.classList.remove('calibrating');
-    const cands=[1,2,3,4,5,6];
+    const cands=[1,2,3,4,5];
     let best={i:4,j:5,score:-1};
     for(let a=0;a<cands.length;a++){
       for(let c=a+1;c<cands.length;c++){
@@ -178,7 +171,6 @@ async function pullCloud(){
     refresh();
   }catch(e){}
 }
-
 function trimRows(){
   const cutoff=Date.now()-MAX_MINS*60000;
   while(rows.length>0&&new Date(rows[0].iso).getTime()<cutoff)rows.shift();
@@ -251,7 +243,6 @@ function draw(){
   ln('g','#f97316',1.3);ln('s','#38bdf8',2.0);
   if(panOff>0){cx.fillStyle='#fb923c';cx.font='bold 10px sans-serif';cx.fillText('◀ History (-'+panOff+'m)',pL+4,pT+12);}
 }
-
 function refresh(){
   trimRows();
   document.getElementById('btnDownload').disabled=rows.length===0;
@@ -281,17 +272,13 @@ function commitMin(){
 }
 function handleData(uuid,dv){
   const m=parseFloat(calIn.value)||0.0442,u=(uuid||'').toLowerCase();
-  if(!seenCh[u]){
-    seenCh[u]=true;
-    let hx=[];for(let i=0;i<dv.byteLength;i++)hx.push(dv.getUint8(i).toString(16).padStart(2,'0'));
-    msg('Ch '+u.slice(4,8)+' ('+dv.byteLength+'B): '+hx.join(' '));
-  }
   if(u.includes('2a19')&&dv.byteLength>=1){setBat(dv.getUint8(0));return;}
-  if(u.includes('2a6e')&&dv.byteLength>=2){setTemp(parseRawTemp(dv.getInt16(0,true)));return;}
-  if(dv.byteLength===2){const tv=parseRawTemp(dv.getInt16(0,true));if(tv!==null&&tv>-40&&tv<60)setTemp(tv);return;}
   if(dv.byteLength<6)return;
   lastPkt=dv;
-  if(dv.byteLength>=16){const tv=parseRawTemp(dv.getInt16(14,true));if(tv!==null&&tv>-40&&tv<60)setTemp(tv);}
+  if(dv.byteLength>=14){
+    const rawT=dv.getUint16(12,true);
+    if(rawT>5000&&rawT<15000)setTemp(rawT/100-80);
+  }
   const s=(dv.getUint16(0,true)/100)*KTS*m;
   if(dv.byteLength>magCal.idxB+1){
     const dx=dv.getInt16(magCal.idxA,true)-magCal.cx,dy=dv.getInt16(magCal.idxB,true)-magCal.cy;
@@ -315,7 +302,7 @@ function handleData(uuid,dv){
 }
 function setBtn(on){const b=document.getElementById('btnConnect');b.textContent=on?'Stop Recording':'1. Connect TE-WEM-01';on?b.classList.add('active'):b.classList.remove('active');}
 async function subDev(dev){
-  msg('Connecting...');seenCh={};const srv=await dev.gatt.connect();
+  msg('Connecting...');const srv=await dev.gatt.connect();
   if('wakeLock' in navigator)navigator.wakeLock.request('screen').catch(()=>{});
   let n=0;
   for(const sv of await srv.getPrimaryServices()){
@@ -378,4 +365,3 @@ if(isAdmin){
 </script>
 </body>
 </html>
-
